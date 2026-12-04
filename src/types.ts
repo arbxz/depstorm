@@ -126,6 +126,12 @@ export interface FixResult {
    */
   boundedOverrides?: string[];
   /**
+   * Override entries the fix wrote and depstorm dropped, because their only
+   * remedy moves the package to a newer major. Those advisories remain, and
+   * the report lists them as needing a deliberate upgrade.
+   */
+  majorOnlyOverrides?: string[];
+  /**
    * Versions the fix wanted to pin that are still inside the release-age
    * quarantine, as "name@version (Nh old)". Present means the fix was held
    * back rather than applied.

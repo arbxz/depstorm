@@ -184,6 +184,14 @@ export function printSummary(reports: ProjectReport[]): void {
           `    🔒 ${fix.boundedOverrides.length} override(s) bounded to their current major, so the fix could not pull in a breaking release`,
         );
       }
+      if (fix.majorOnlyOverrides && fix.majorOnlyOverrides.length > 0) {
+        console.log(
+          `    ⬆️  ${fix.majorOnlyOverrides.length} override(s) left out because the only fix is a newer major — upgrade deliberately:`,
+        );
+        for (const entry of fix.majorOnlyOverrides.slice(0, 5)) {
+          console.log(`       ${entry}`);
+        }
+      }
       if (fix.heldForCooldown && fix.heldForCooldown.length > 0) {
         console.log(
           `    ⏳ Fix held — ${fix.heldForCooldown.length} version(s) too recently published to trust yet:`,

@@ -168,24 +168,158 @@ export function boundOverrideValue(value: string): string {
   return `${trimmed} <${ceiling}`;
 }
 
-/** Every open-ended entry in an override block, bounded to its own major. */
+type Triple = [number, number, number];
+type Limit = { version: Triple; inclusive: boolean };
+
+function parseTriple(s: string): Triple | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(s);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function compareTriples(a: Triple, b: Triple): number {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+
+/**
+ * The lower and upper limits of a plain comparator set such as
+ * ">=7.4.0 <=11.0.7" or "<8.0.0". Anything richer (a disjunction, a caret,
+ * an x-range, a prerelease) returns null, and the caller leaves it alone.
+ */
+export function readSelector(
+  selector: string,
+): { lower: Limit | null; upper: Limit | null } | null {
+  const tokens = selector.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+  let lower: Limit | null = null;
+  let upper: Limit | null = null;
+  for (const token of tokens) {
+    const m = /^(>=|>|<=|<|=)?(\d+\.\d+\.\d+)$/.exec(token);
+    if (!m) return null;
+    const version = parseTriple(m[2]);
+    if (!version) return null;
+    const op = m[1] ?? "=";
+    if (op === ">=" || op === ">" || op === "=") {
+      lower = { version, inclusive: op !== ">" };
+    }
+    if (op === "<=" || op === "<" || op === "=") {
+      upper = { version, inclusive: op !== "<" };
+    }
+  }
+  return { lower, upper };
+}
+
+/** The first release of the major a version belongs to: 0.x counts by minor. */
+function majorStart(version: string): Triple | null {
+  const v = parseTriple(version);
+  if (!v) return null;
+  return v[0] === 0 ? [0, v[1], 0] : [v[0], 0, 0];
+}
+
+/**
+ * Keep an override's remedy from moving anything across a major.
+ *
+ * `pnpm audit --fix` keys a remedy by the advisory's whole vulnerable range,
+ * so "tar@<8.0.2": ">=8.0.2" also catches every tar 7 in the tree and moves
+ * it to tar 8, a rewritten API. Bounding the value to the remedy's major does
+ * not help: the jump is in the key. On 2026-12-04 that forced tar 8 under the
+ * Sanity CLI, whose call shape tar 8 rejects, and the build passed because it
+ * never ran that code.
+ *
+ * The key is narrowed to the remedy's own major, which keeps the fix for
+ * whatever already sits on that major. When nothing is left the entry is
+ * dropped, and the advisory is reported as needing a major upgrade.
+ *
+ * Returns null when the entry already stays within one major, or when its
+ * key or value is too rich to read safely.
+ */
+export function confineToRemedyMajor(
+  key: string,
+  value: string,
+): { key: string } | { drop: true } | null {
+  const name = overridePackageName(key);
+  if (name === key) return null;
+  const selector = key.slice(name.length + 1);
+
+  const trimmed = value.trim();
+  if (!trimmed.startsWith(">=")) return null;
+  const floor = firstVersion(trimmed);
+  if (!floor) return null;
+  const start = majorStart(floor);
+  if (!start) return null;
+
+  const limits = readSelector(selector);
+  if (!limits) return null;
+  const { lower, upper } = limits;
+
+  const admitsBelow = !lower || compareTriples(lower.version, start) < 0;
+  if (!admitsBelow) return null;
+
+  const admitsFromStart =
+    !upper ||
+    compareTriples(upper.version, start) > 0 ||
+    (upper.inclusive && compareTriples(upper.version, start) === 0);
+  if (!admitsFromStart) return { drop: true };
+
+  const upperPart = upper
+    ? ` ${upper.inclusive ? "<=" : "<"}${upper.version.join(".")}`
+    : "";
+  return { key: `${name}@>=${start.join(".")}${upperPart}` };
+}
+
+/**
+ * Every open-ended entry in an override block, bounded to its own major.
+ *
+ * Entries `isFresh` accepts, the ones the fix just wrote, are also confined
+ * to their remedy's major (see confineToRemedyMajor). Entries the user wrote
+ * are never rekeyed or dropped.
+ */
 export function boundOverrides(
   overrides: Record<string, unknown>,
-): { bounded: Record<string, unknown>; changed: string[] } {
+  isFresh: (key: string, value: unknown) => boolean = () => false,
+): {
+  bounded: Record<string, unknown>;
+  changed: string[];
+  needsMajor: string[];
+} {
   const bounded: Record<string, unknown> = {};
   const changed: string[] = [];
+  const needsMajor: string[] = [];
 
   for (const [key, value] of Object.entries(overrides)) {
     if (typeof value !== "string") {
       bounded[key] = value;
       continue;
     }
+
+    let finalKey = key;
+    if (isFresh(key, value)) {
+      const confined = confineToRemedyMajor(key, value);
+      if (confined && "drop" in confined) {
+        needsMajor.push(`${key}: "${value}"`);
+        continue;
+      }
+      if (confined) finalKey = confined.key;
+    }
+
     const next = boundOverrideValue(value);
-    bounded[key] = next;
-    if (next !== value) changed.push(`${key}: "${value}" -> "${next}"`);
+    // A narrowed key can land on one the fix also wrote; the first one wins.
+    if (finalKey !== key && finalKey in overrides) {
+      changed.push(`${key}: dropped, "${finalKey}" already covers it`);
+      continue;
+    }
+    if (finalKey in bounded) continue;
+    bounded[finalKey] = next;
+    if (finalKey !== key || next !== value) {
+      changed.push(
+        finalKey === key
+          ? `${key}: "${value}" -> "${next}"`
+          : `${key}: "${value}" -> ${finalKey}: "${next}"`,
+      );
+    }
   }
 
-  return { bounded, changed };
+  return { bounded, changed, needsMajor };
 }
 
 /** Where a manifest keeps its override block, in the order readOverrides looks. */
@@ -226,6 +360,24 @@ export function detectIndent(raw: string): string | number {
   return indent.startsWith("\t") ? "\t" : indent.length;
 }
 
+/** A copy of a project's override block, or undefined when it has none. */
+export async function readProjectOverrides(
+  project: ProjectInfo,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    const parsed: unknown = JSON.parse(
+      await fs.readFile(path.join(project.path, "package.json"), "utf-8"),
+    );
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const overrides = readOverrides(parsed as Record<string, unknown>);
+    return overrides ? { ...overrides } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Bound every open-ended override a fix just wrote, in place.
  *
@@ -233,37 +385,47 @@ export function detectIndent(raw: string): string | number {
  * in the manifest when the lockfile is resolved — bounding afterwards would
  * mean the lockfile still pinned the major the override was meant to exclude.
  *
- * Returns the descriptions of what it tightened, empty when nothing needed it.
+ * `before` is the override block as it was before the fix ran: entries not
+ * in it, or changed since, are the fix's own and are also kept within their
+ * remedy's major. Without it, nothing is rekeyed or dropped.
+ *
+ * Returns what it tightened, and the entries it dropped because their only
+ * remedy is a semver-major upgrade.
  */
 export async function boundProjectOverrides(
   project: ProjectInfo,
-): Promise<string[]> {
+  before?: Record<string, unknown>,
+): Promise<{ changed: string[]; needsMajor: string[] }> {
+  const none = { changed: [], needsMajor: [] };
   const manifest = path.join(project.path, "package.json");
 
   let raw: string;
   try {
     raw = await fs.readFile(manifest, "utf-8");
   } catch {
-    return [];
+    return none;
   }
 
   let pkg: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(raw);
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return [];
+      return none;
     }
     pkg = parsed as Record<string, unknown>;
   } catch {
-    return [];
+    return none;
   }
 
   const slot = findOverrideSlot(pkg);
-  if (!slot) return [];
+  if (!slot) return none;
 
   const current = slot.container[slot.key] as Record<string, unknown>;
-  const { bounded, changed } = boundOverrides(current);
-  if (changed.length === 0) return [];
+  const { bounded, changed, needsMajor } = boundOverrides(
+    current,
+    before ? (key, value) => before[key] !== value : undefined,
+  );
+  if (changed.length === 0 && needsMajor.length === 0) return none;
 
   slot.container[slot.key] = bounded;
 
@@ -273,11 +435,20 @@ export async function boundProjectOverrides(
     JSON.stringify(pkg, null, detectIndent(raw)) + trailingNewline,
   );
 
-  consola.info(
-    `${project.name}: Bounded ${String(changed.length)} override(s) to their current major, so the fix cannot pull in a breaking release:\n${changed
-      .map((c) => `    ${c}`)
-      .join("\n")}`,
-  );
+  if (changed.length > 0) {
+    consola.info(
+      `${project.name}: Bounded ${String(changed.length)} override(s) to their current major, so the fix cannot pull in a breaking release:\n${changed
+        .map((c) => `    ${c}`)
+        .join("\n")}`,
+    );
+  }
+  if (needsMajor.length > 0) {
+    consola.warn(
+      `${project.name}: Dropped ${String(needsMajor.length)} override(s) whose only remedy is a newer major; those advisories need a deliberate upgrade:\n${needsMajor
+        .map((c) => `    ${c}`)
+        .join("\n")}`,
+    );
+  }
 
-  return changed;
+  return { changed, needsMajor };
 }
