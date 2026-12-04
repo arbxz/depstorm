@@ -19,6 +19,7 @@ A CLI tool that periodically audits, fixes, and verifies npm/pnpm/yarn projects 
 - **Ignore list** — Record consciously accepted advisories, with a mandatory reason and an optional expiry
 - **Cron Scheduling** — Run audits on a schedule, with overlapping runs prevented
 - **Reporting** — Console summary + JSON and HTML reports, with linked advisories and a suggested next command
+- **Dashboard** — `depstorm ui` opens a local, read-only page of every project's advisories, branch, unpushed work and CI
 - **Dry Run** — See exactly what would happen without changing anything
 - **Interrupt-safe** — Ctrl+C unwinds the branch, stash and backups instead of abandoning them
 
@@ -126,6 +127,32 @@ Discover projects without running audits.
 ```bash
 depstorm scan --root ./my-projects
 ```
+
+### `ui`
+
+Open a local dashboard of every project depstorm finds: its advisories by
+severity, current branch, uncommitted changes, commits to push or pull,
+stashes, last tag, and the latest CI run on that branch.
+
+```bash
+depstorm ui --root ~/projects           # opens http://127.0.0.1:4710/
+depstorm ui -c depstorm.json --port 4800 --no-open
+```
+
+It is read-only. Opening it reads each repository's git state and shows the
+audit results from the last session; nothing touches the network until you
+ask. **Audit** runs the same audit as `run` (with your ignore rules), three
+projects at a time. **Refresh git** runs `git fetch --no-tags origin` so ahead
+and behind are current, and asks the GitHub CLI (`gh`) for the latest run if
+it is installed and signed in. Nothing is fixed, committed, merged or pushed
+from the page.
+
+Audit and CI results are kept in `~/.cache/depstorm/ui.json` (or
+`$XDG_CACHE_HOME/depstorm/ui.json`) so the next session starts with them;
+`--no-cache` keeps them in memory only.
+
+The page uses gnom's design tokens (light and dark follow the system) and is
+plain HTML, CSS and JavaScript in `ui/`: no build step and no dependencies.
 
 ### `push` / `merge`
 
@@ -546,6 +573,15 @@ don't depend on your global git config. Several assert the *absence* of the old
 destructive behaviour — for example that an untracked file survives a revert
 that `git clean -fd` would have deleted.
 
+**`depstorm ui` listens on 127.0.0.1 only.** Every API call must carry a
+random token that is written into the page when it is served, so another site
+open in the same browser cannot read the status or start an audit. Requests
+with a Host header other than `127.0.0.1`, `localhost` or `[::1]` on its own
+port are refused, which stops DNS rebinding. The server answers for the
+projects it discovered at start-up and no others: the page sends ids, never
+paths. The page runs under a CSP of `default-src 'self'` and inserts all
+project and advisory text as text, never as HTML.
+
 ## Known limitations
 
 - **Yarn cannot be auto-fixed.** Yarn 1 has no non-interactive `audit fix`,
@@ -561,6 +597,12 @@ that `git clean -fd` would have deleted.
   lockfile of its own resolves through its workspace root, so depstorm audits
   the root and reports the member as covered rather than running an audit that
   could only fail.
+- **pnpm does not say whether a patch crosses a major.** Its audit lists the
+  patched range but not whether reaching it means a new major of the package,
+  so in `depstorm ui` an advisory like tar's (patched only in 8.x) reads
+  "Patched release exists" rather than "Needs a new major". `run` still
+  refuses to force the major; the upgrade research section is where that
+  decision is made.
 - **Override drift is reported, not pruned.** `pnpm audit --fix` appends an
   override entry every run and never removes superseded ones. depstorm names
   the packages that have stacked up; pruning them correctly needs semver range

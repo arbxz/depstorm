@@ -257,10 +257,52 @@ export async function cliMode() {
       await new Promise(() => {});
     });
 
+  discoveryOptions(program.command("ui"))
+    .description(
+      "Open a local, read-only dashboard of every project's dependencies and branches",
+    )
+    .option("--port <number>", "Port to listen on (127.0.0.1 only)", parsePositiveInt)
+    .option("--no-open", "Do not open a browser")
+    .option("--no-cache", "Do not keep audit results between runs")
+    .action(async (opts) => {
+      const config = await buildConfig(opts);
+      const projects = await getProjects(config, opts);
+      if (projects.length === 0) {
+        consola.warn("No projects found.");
+        return;
+      }
+      const { startUiServer } = await import("./ui-server.js");
+      const server = await startUiServer({
+        projects,
+        config,
+        port: (opts.port as number | undefined) ?? 4710,
+        ...(opts.cache === false ? { cachePath: null } : {}),
+      });
+      consola.success(`depstorm ui is running at ${server.url}`);
+      consola.info("Press Ctrl+C to stop.");
+      if (opts.open !== false) await openBrowser(server.url);
+      await new Promise(() => {});
+    });
+
   program
     .command("init")
     .description("Create a config file")
     .action(actionInit);
 
   await program.parseAsync();
+}
+
+async function openBrowser(url: string): Promise<void> {
+  const { execa } = await import("execa");
+  const [cmd, args] =
+    process.platform === "darwin"
+      ? ["open", [url]]
+      : process.platform === "win32"
+        ? ["cmd", ["/c", "start", "", url]]
+        : ["xdg-open", [url]];
+  try {
+    await execa(cmd, args, { detached: true, stdio: "ignore" });
+  } catch {
+    consola.info(`Open ${url} in your browser.`);
+  }
 }

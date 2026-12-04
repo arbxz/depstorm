@@ -10,7 +10,8 @@
     "depstorm": "./dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "ui"
   ],
   "scripts": {
     "build": "tsc",
