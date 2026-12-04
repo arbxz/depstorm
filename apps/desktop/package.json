@@ -1,0 +1,17 @@
+{
+  "name": "@depstorm/desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "depstorm's dashboard in its own window",
+  "type": "module",
+  "scripts": {
+    "runtime": "pnpm -w run bundle",
+    "dev": "pnpm run runtime && tauri dev",
+    "build": "pnpm run runtime && tauri build",
+    "icon": "tauri icon icon.svg",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

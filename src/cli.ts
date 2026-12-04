@@ -32,7 +32,7 @@ const { version = "0.0.0" } = require("../package.json") as { version?: string }
  */
 // ── CLI mode (with args) ───────────────────────────────────────────────
 export async function cliMode() {
-  const { Command } = await import("commander");
+  const { Command, Option } = await import("commander");
   const program = new Command();
 
   program
@@ -264,6 +264,10 @@ export async function cliMode() {
     .option("--port <number>", "Port to listen on (127.0.0.1 only)", parsePositiveInt)
     .option("--no-open", "Do not open a browser")
     .option("--no-cache", "Do not keep audit results between runs")
+    // For the desktop app: it holds our stdin open, and the OS closes it when
+    // the app ends however it ends (quit, crash, kill), so the server never
+    // outlives its window.
+    .addOption(new Option("--exit-with-stdin").hideHelp())
     .action(async (opts) => {
       const config = await buildConfig(opts);
       const projects = await getProjects(config, opts);
@@ -279,7 +283,12 @@ export async function cliMode() {
         ...(opts.cache === false ? { cachePath: null } : {}),
       });
       consola.success(`depstorm ui is running at ${server.url}`);
-      consola.info("Press Ctrl+C to stop.");
+      if (opts.exitWithStdin) {
+        const stop = () => void server.close().finally(() => process.exit(0));
+        process.stdin.once("end", stop).once("close", stop).resume();
+      } else {
+        consola.info("Press Ctrl+C to stop.");
+      }
       if (opts.open !== false) await openBrowser(server.url);
       await new Promise(() => {});
     });

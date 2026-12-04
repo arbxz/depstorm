@@ -1,0 +1,77 @@
+/* gnom tokens, the few this page uses (see ui/styles.css for the full set). */
+:root {
+  color-scheme: light;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", Consolas, monospace;
+  --bg: #eef0f6;
+  --glass: rgba(255, 255, 255, 0.38);
+  --panel-border: rgba(255, 255, 255, 0.32);
+  --panel-specular: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --shadow: 0 1px 1px rgba(30, 30, 60, 0.04), 0 12px 32px rgba(30, 30, 60, 0.1);
+  --glass-border: rgba(60, 60, 67, 0.16);
+  --text: #1c1c1e;
+  --text-2: #48484d;
+  --danger-line: #ef4444;
+  --danger-text: #b91c1c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0c0a09;
+    --glass: rgba(41, 37, 36, 0.4);
+    --panel-border: rgba(255, 255, 255, 0.06);
+    --panel-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    --shadow: 0 1px 1px rgba(0, 0, 0, 0.3), 0 14px 36px rgba(0, 0, 0, 0.45);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --text: #fafaf9;
+    --text-2: #d6d3d1;
+    --danger-line: #f87171;
+    --danger-text: #fca5a5;
+  }
+}
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  place-items: center;
+  font: 14px/1.45 var(--font);
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+.card {
+  width: min(460px, calc(100vw - 48px));
+  padding: 28px;
+  border-radius: 19px;
+  text-align: center;
+  background: var(--glass);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--panel-specular), var(--shadow);
+}
+.mark {
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.card[aria-busy="true"] .mark { animation: pulse 1.6s ease-in-out infinite; }
+h1 { margin: 8px 0 2px; font-size: 22px; letter-spacing: -0.02em; }
+p { margin: 0; color: var(--text-2); }
+.failed { border-color: var(--danger-line); }
+.failed p { color: var(--danger-text); font-weight: 560; }
+pre {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  max-height: 40vh;
+  overflow: auto;
+  text-align: left;
+  white-space: pre-wrap;
+  font: 12px/1.5 var(--mono);
+  border: 1px solid var(--glass-border);
+  border-radius: 9px;
+  user-select: text;
+}
+@keyframes pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .card[aria-busy="true"] .mark { animation: none; } }
