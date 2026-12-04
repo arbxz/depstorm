@@ -584,3 +584,56 @@ svg.i {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* ---------- Monitored folders ---------- */
+.add {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  display: grid;
+  gap: 8px;
+}
+.add[hidden], .monitored[hidden] { display: none; }
+.add label { font-weight: 600; }
+.add-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.field {
+  flex: 1 1 260px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-control);
+  outline: 0;
+  min-width: 0;
+  color: var(--text);
+}
+.field.mono { font-size: 13px; }
+.field:focus { border-color: var(--line-strong); }
+.field[aria-invalid="true"] { border-color: var(--danger-line); }
+.help { margin: 0; font-size: 12.5px; color: var(--text-2); }
+.error { margin: 0; font-size: 12.5px; color: var(--danger-text); font-weight: 560; }
+.monitored {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+.monitored ul { display: contents; list-style: none; }
+.monitored li { display: inline-flex; }
+.chip.removable { padding-right: 2px; gap: 2px; height: 30px; font-size: 12.5px; }
+.chip.removable .mono { font-size: 12px; }
+.chip.removable button {
+  width: 26px;
+  height: 26px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.chip.removable button:hover { background: var(--hover); color: var(--text); }
+.chip.removable button:disabled { opacity: 0.4; cursor: default; }
