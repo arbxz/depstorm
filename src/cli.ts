@@ -58,6 +58,10 @@ export async function cliMode() {
     .option("--no-fix", "Skip auto-fix")
     .option("--no-build", "Skip build verification")
     .option(
+      "--no-research",
+      "Skip looking up release notes and dependents for fixes that need a new major",
+    )
+    .option(
       "--no-baseline",
       "Skip the pre-fix build check (a build that was already failing will then revert the fix)",
     )

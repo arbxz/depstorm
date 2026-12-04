@@ -222,6 +222,43 @@ export interface ProjectReport {
   gitSkippedReason?: string;
   /** The release cut after the fix landed on a release branch, if one was */
   release?: { tag: string; publishedBy: "workflow" | "gh" | "nobody" };
+  /**
+   * What was retrieved about each advisory whose only fix is a newer major:
+   * release notes, the dependents that hold it back and where they call it.
+   */
+  majorUpgrades?: UpgradeResearch[];
+}
+
+/** A package that holds an upgrade back, and where it uses what it pins. */
+export interface UpgradeDependent {
+  name: string;
+  version: string;
+  /** The range it declares for the package being upgraded */
+  declares: string;
+  acceptsNeeded: boolean;
+  /** Lines in its shipped code that import the package, first few */
+  callSites: { file: string; line: number; code: string }[];
+  /** Its newest release on the registry, and whether that accepts the fix */
+  latest?: { version: string; declares?: string; acceptsNeeded: boolean };
+}
+
+/** The sources behind a major-upgrade decision. See research.ts. */
+export interface UpgradeResearch {
+  package: string;
+  /** Versions installed now */
+  installed: string[];
+  /** Lowest version that clears the advisories */
+  needed: string;
+  /** The project's own package.json depends on it */
+  directDependency: boolean;
+  advisories: { title: string; url: string; severity: Severity }[];
+  /** Notes for the versions the upgrade crosses, from the package's repository */
+  releaseNotes?: { source: string; excerpt: string[] };
+  /** Installed packages whose declared range excludes the fixed version */
+  dependents: UpgradeDependent[];
+  /** What could not be retrieved, and why, so nothing is guessed */
+  notRetrieved: string[];
+  verdict: string;
 }
 
 export interface DepstormConfig {
@@ -315,6 +352,11 @@ export interface DepstormConfig {
   projectBranches?: Record<string, string>;
   /** Whether to run SonarJS code quality checks */
   sonarCheck: boolean;
+  /**
+   * Retrieve release notes, dependents and call sites for advisories whose
+   * only fix is a newer major. Read-only network lookups; on by default.
+   */
+  research?: boolean;
   /** Report what would happen without touching anything */
   dryRun: boolean;
   /**
@@ -363,6 +405,7 @@ export const DEFAULT_CONFIG: DepstormConfig = {
   scanDepth: 3,
   excludeDirs: ["node_modules", ".git", "dist", "build", ".next", ".nuxt"],
   sonarCheck: true,
+  research: true,
   dryRun: false,
   allowInstallScripts: false,
   baselineVerify: true,

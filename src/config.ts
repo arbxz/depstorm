@@ -152,6 +152,7 @@ export function mergeConfig(raw: unknown, source = "config"): DepstormConfig {
     "gitPull",
     "autoStash",
     "sonarCheck",
+    "research",
     "dryRun",
     "allowInstallScripts",
     "baselineVerify",

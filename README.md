@@ -12,6 +12,7 @@ A CLI tool that periodically audits, fixes, and verifies npm/pnpm/yarn projects 
 - **Package Manager Detection** — Auto-detects npm, pnpm, or yarn via lockfiles
 - **Audit & Parse** — Runs `npm audit` / `pnpm audit` / `yarn audit` / `yarn npm audit` (Berry) and normalizes the output
 - **Honest fixability** — Separates fixes `audit fix` will apply from ones needing a **semver-major upgrade**, which it reports rather than attempts
+- **Upgrade research** — For each fix that needs a new major, retrieves the release notes, the packages holding it back and the lines where they call it, and ends with a verdict
 - **Auto-Fix** — Applies safe fixes with configurable severity thresholds, then **re-audits to confirm what actually changed**
 - **Build Verification** — Runs `build`, `typecheck`, `test` or `tsc --noEmit` after fixes; reverts if it fails
 - **Git Integration** — Branches and commits per **repository**, staging only manifests and lockfiles
@@ -69,6 +70,7 @@ depstorm run [options]
 | `--dry-run`                | Report what would happen without changing anything             |
 | `--no-fix`                 | Skip auto-fix                                                  |
 | `--no-build`               | Skip build verification                                        |
+| `--no-research`            | Skip [upgrade research](#upgrade-research) for fixes that need a new major |
 | `--no-baseline`            | Skip the pre-fix build check (see [Baseline verification](#baseline-verification)) |
 | `--min-release-age <days>` | Refuse versions published fewer than this many days ago (default 3) |
 | `--no-release-cooldown`    | Install a version however recently it was published             |
@@ -249,6 +251,37 @@ package responsible.
 
 This reports rather than blocks. The fix itself is sound; the remedy is one
 `engines` field, and that is the user's call to make.
+
+### Upgrade research
+
+`audit fix` keys each remedy by the advisory's whole vulnerable range, so
+`"tar@<8.0.0": ">=8.0.0"` would move every tar 7 in the tree to tar 8. depstorm
+keeps the fix's overrides within the remedy's own major: an entry that spans
+majors is narrowed to the newer one (`tar@<8.0.2` becomes `tar@>=8.0.0 <8.0.2`),
+and one whose only remedy is a newer major is dropped. Overrides you wrote
+yourself are never rekeyed or dropped.
+
+A dropped fix is a decision for you, so depstorm gathers what that decision
+needs, from the packages' own sources:
+
+- **Release notes** for the versions the upgrade crosses, from the changelog
+  or the GitHub releases of the repository the registry names. A "Breaking"
+  section is shown in preference to the full notes.
+- **What holds it back**: every installed package whose declared range
+  excludes the fixed version, and the lines in its shipped code that import it.
+  A passing build proves nothing about code the build never runs; these lines
+  are where an upgrade would break.
+- **Whether each of those has moved on**: the range its latest release
+  declares.
+
+It ends with a verdict: upgrade a named dependent, raise the version in your
+own `package.json`, or wait (and record the advisory in `ignore` meanwhile).
+Anything it could not retrieve is listed under "Not retrieved" rather than
+guessed. The registry is queried with `npm view`, so your `.npmrc` and auth
+apply; GitHub is read anonymously unless `GITHUB_TOKEN` or `GH_TOKEN` is set,
+which lifts its 60-requests-an-hour limit. Research is read-only, runs after
+every repository is done, and is bounded by the audit timeout. Turn it off with
+`"research": false` or `--no-research`.
 
 ### Baseline verification
 
@@ -465,6 +498,11 @@ the stash, and exits non-zero rather than reporting a successful run.
 is enabled. Auto-merging into a shared branch means unreviewed dependency
 versions reach that branch and whatever CI runs on it — prefer pushing the fix
 branch and opening a pull request.
+
+**Upgrade research reads the network.** For fixes that need a new major it
+runs `npm view` and fetches changelogs from `raw.githubusercontent.com` and
+`api.github.com`. Package names and repository paths are sent; nothing from
+your project is. `--no-research` turns it off.
 
 **Reports contain sensitive material.** JSON and HTML reports include absolute
 paths, your project inventory, and build output that may echo environment

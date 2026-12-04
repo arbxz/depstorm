@@ -93,6 +93,7 @@ export function applyCliOptions(
 
   if (opts.fix === false) config.autoFix = false;
   if (opts.build === false) config.verifyBuild = false;
+  if (opts.research === false) config.research = false;
 
   // `--no-git` must disable every git operation, including ones enabled in
   // the config file. Leaving push/merge on made it merge into the source branch.
