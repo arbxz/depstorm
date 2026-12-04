@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import consola from "consola";
 import { runAudit } from "./audit.js";
-import { boundProjectOverrides } from "./overrides.js";
+import { boundProjectOverrides, readProjectOverrides } from "./overrides.js";
 import {
   checkReleaseCooldown,
   describeAge,
@@ -306,6 +306,10 @@ export async function applyFix(
         ? ["audit", "--fix"]
         : ["audit", "fix"];
 
+    // The override block as it was, so bounding can tell the fix's own
+    // entries from the ones the user chose.
+    const overridesBefore = await readProjectOverrides(project);
+
     const result = await execa(project.packageManager, fixArgs, {
       cwd: project.path,
       reject: false,
@@ -322,7 +326,8 @@ export async function applyFix(
     // resolver satisfy an advisory by jumping a major. Bound them before the
     // install, so the lockfile is resolved against the ceilings rather than
     // pinned to the major they were meant to exclude.
-    const boundedOverrides = await boundProjectOverrides(project);
+    const { changed: boundedOverrides, needsMajor: majorOnlyOverrides } =
+      await boundProjectOverrides(project, overridesBefore ?? {});
 
     // Captured before the install rewrites it, so the cooldown check below can
     // tell which versions this fix is newly pinning.
@@ -447,6 +452,7 @@ export async function applyFix(
       remainingBySeverity: after.bySeverity,
       verified: true,
       boundedOverrides,
+      majorOnlyOverrides,
       settledOn,
       raisedNodeFloor,
       skippedReason:
