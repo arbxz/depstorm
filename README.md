@@ -154,6 +154,10 @@ Audit and CI results are kept in `~/.cache/depstorm/ui.json` (or
 The page uses gnom's design tokens (light and dark follow the system) and is
 plain HTML, CSS and JavaScript in `ui/`: no build step and no dependencies.
 
+The same dashboard also comes as a desktop app in
+[`apps/desktop`](apps/desktop/README.md) (Tauri): `pnpm desktop` runs it,
+`pnpm desktop:build` makes the installer.
+
 ### `push` / `merge`
 
 Push or merge existing fix branches.
@@ -537,6 +541,9 @@ values. They are written with owner-only permissions; keep `audit-reports/`
 out of version control.
 
 ## Development
+
+The repository is a pnpm workspace. The CLI is the root package (the one that
+is published); `apps/desktop` is the Tauri app built on it.
 
 ```bash
 pnpm install

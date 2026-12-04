@@ -1,0 +1,4 @@
+# Built by `pnpm run runtime` from the CLI at the repo root
+src-tauri/runtime/
+src-tauri/target/
+src-tauri/gen/

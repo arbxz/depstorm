@@ -51,3 +51,8 @@ retrieved, say so and leave the decision to the owner.
 
 `pnpm run typecheck`, `pnpm test` and `pnpm run build` must pass before a
 commit. Node 24 is the target (`engines.node` is `>=22.18`).
+
+When `apps/desktop` changes, `cargo test` in `apps/desktop/src-tauri` must
+pass too, and `pnpm desktop` must start and show the dashboard. A change to
+the CLI or `ui/` reaches the app through `pnpm run bundle`: check the bundled
+CLI still starts (`node apps/desktop/src-tauri/runtime/cli/index.mjs ui`).

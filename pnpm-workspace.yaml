@@ -1,0 +1,3 @@
+# The CLI is the root package; apps/ holds what is built on top of it.
+packages:
+  - "apps/*"
