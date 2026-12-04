@@ -190,6 +190,27 @@ describe("releaseRepository", () => {
     );
   });
 
+  it("releases with untracked files in the tree, and leaves them out", async () => {
+    const { dir } = tauriApp();
+    writeFile(dir, "scratch/notes.md", "local notes\n");
+
+    const outcome = await releaseRepository(projectInfo(dir), "master", "Notes.");
+
+    assert.equal(outcome?.tag, "v0.1.2");
+    assert.equal(
+      git(dir, "show", "--name-only", "--format=", "HEAD").includes("scratch/"),
+      false,
+    );
+  });
+
+  it("will not release over an edited tracked file", async () => {
+    const { dir } = tauriApp();
+    writeFile(dir, "package.json", readFile(dir, "package.json") + "\n");
+
+    const plan = await planRelease(projectInfo(dir), "master");
+    assert.deepEqual(plan, { skip: "the working tree has uncommitted changes" });
+  });
+
   it("does nothing when the last tag is already the head", async () => {
     const { dir } = tauriApp();
     await releaseRepository(projectInfo(dir), "master", "Notes.");
