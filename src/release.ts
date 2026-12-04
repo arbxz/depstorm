@@ -255,8 +255,10 @@ export async function planRelease(
 
   // depstorm's own backups are still on disk when a release follows a fix in
   // the same run; they are not the user's work and are never committed.
+  // Untracked files (an editor's or agent's local folder, say) cannot leak
+  // into the release either, since only the version files are staged.
   const dirty = (await git.status()).files.filter(
-    (f) => !f.path.endsWith(BACKUP_SUFFIX),
+    (f) => !f.path.endsWith(BACKUP_SUFFIX) && f.index !== "?",
   );
   if (dirty.length > 0) {
     return { skip: "the working tree has uncommitted changes" };
