@@ -51,12 +51,32 @@
             <button type="button" data-view="advisories" aria-pressed="false">Advisories</button>
             <button type="button" data-view="git" aria-pressed="false">Local changes</button>
           </div>
+          <span class="grow"></span>
+          <button class="btn sm" type="button" id="add-open" aria-expanded="false" aria-controls="add-form">
+            <span data-icon="folder-plus"></span><span>Add folder</span>
+          </button>
+        </div>
+
+        <form class="add glass" id="add-form" hidden novalidate>
+          <label for="add-path">Folder to monitor</label>
+          <div class="add-row">
+            <input id="add-path" class="field mono" type="text" placeholder="~/projects/my-app" autocomplete="off" spellcheck="false" aria-describedby="add-help add-error" />
+            <button class="btn sm primary" type="submit" id="add-submit">Add</button>
+            <button class="btn sm" type="button" id="add-cancel">Cancel</button>
+          </div>
+          <p class="help" id="add-help">A project, or a folder that holds several: depstorm looks a few levels down, as it does for your roots. <span class="mono">~</span> is your home folder.</p>
+          <p class="error" id="add-error" hidden></p>
+        </form>
+
+        <div class="monitored" id="monitored" hidden>
+          <span class="muted">Added folders</span>
+          <ul id="monitored-list"></ul>
         </div>
 
         <h2 class="list-title" id="list-title">Projects</h2>
         <div class="list glass" id="list" aria-busy="true" aria-labelledby="list-title"></div>
         <p class="foot muted">
-          Read-only. Ahead and behind compare with the last fetch; “Refresh git” fetches from origin.
+          Never changes your projects. Ahead and behind compare with the last fetch; “Refresh git” fetches from origin.
           Audits use your depstorm config’s ignore rules.
         </p>
       </main>

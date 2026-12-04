@@ -5,7 +5,14 @@ import path from "node:path";
 import { allowedHost, startUiServer, type Collectors, type UiServer } from "../src/ui-server.js";
 import { projectId, type ProjectStatus } from "../src/status.js";
 import type { AuditResult, ProjectInfo } from "../src/types.js";
-import { cleanupTempDirs, readFile, silenceLogs, tempDir, testConfig } from "./helpers/repo.js";
+import {
+  cleanupTempDirs,
+  readFile,
+  silenceLogs,
+  tempDir,
+  testConfig,
+  writeJson,
+} from "./helpers/repo.js";
 
 silenceLogs();
 after(cleanupTempDirs);
@@ -70,13 +77,19 @@ after(async () => {
   for (const s of servers) await s.close();
 });
 
-async function start(calls: string[] = [], cachePath: string | null = null) {
+async function start(
+  calls: string[] = [],
+  cachePath: string | null = null,
+  monitoredPath: string | null = null,
+) {
   const s = await startUiServer({
     projects,
-    config: testConfig(),
+    config: testConfig({ scanDepth: 2 }),
     token: TOKEN,
     cachePath,
-    collect: fakes(calls),
+    monitoredPath,
+    // Real discovery, on temp folders: it is the part worth testing here.
+    collect: { ...fakes(calls), discover: undefined },
   });
   servers.push(s);
   return s;
@@ -85,7 +98,12 @@ async function start(calls: string[] = [], cachePath: string | null = null) {
 function request(
   s: UiServer,
   urlPath: string,
-  { method = "GET", token, host }: { method?: string; token?: string; host?: string } = {},
+  {
+    method = "GET",
+    token,
+    host,
+    body,
+  }: { method?: string; token?: string; host?: string; body?: string } = {},
 ): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -97,6 +115,9 @@ function request(
         headers: {
           host: host ?? `127.0.0.1:${s.port}`,
           ...(token ? { "x-depstorm-token": token } : {}),
+          ...(body !== undefined
+            ? { "content-type": "application/json", "content-length": Buffer.byteLength(body) }
+            : {}),
         },
       },
       (res) => {
@@ -106,7 +127,7 @@ function request(
       },
     );
     req.on("error", reject);
-    req.end();
+    req.end(body);
   });
 }
 
@@ -218,5 +239,123 @@ describe("depstorm ui server", () => {
       projects: ProjectStatus[];
     };
     assert.equal(body.projects.find((p) => p.id === id)?.audit?.totalCount, 2);
+  });
+});
+
+describe("monitored folders", () => {
+  const post = (s: UiServer, p: unknown, route = "/api/monitored") =>
+    request(s, route, { method: "POST", token: TOKEN, body: JSON.stringify({ path: p }) });
+
+  it("adds every project under a folder and lists it", async () => {
+    const folder = tempDir();
+    writeJson(folder, "package.json", { name: "mono", version: "1.0.0" });
+    writeJson(folder, "pnpm-lock.yaml", {});
+    writeJson(folder, "packages/lib/package.json", { name: "lib" });
+    const file = path.join(tempDir(), "monitored.json");
+    const s = await start([], null, file);
+
+    const res = await post(s, folder);
+    assert.equal(res.status, 200, res.body);
+    const body = JSON.parse(res.body) as { added: (ProjectStatus & { addedFrom: string })[]; monitored: string[] };
+    assert.deepEqual(body.monitored, [folder]);
+    assert.ok(body.added.some((p) => p.name === "mono"));
+    assert.ok(body.added.every((p) => p.addedFrom === folder));
+
+    const state = JSON.parse((await request(s, "/api/state", { token: TOKEN })).body) as {
+      monitored: string[];
+      projects: ProjectStatus[];
+    };
+    assert.deepEqual(state.monitored, [folder]);
+    assert.ok(state.projects.some((p) => p.path === folder));
+    assert.match(readFile(path.dirname(file), "monitored.json"), new RegExp(JSON.stringify(folder).slice(1, -1)));
+  });
+
+  it("brings added folders back in the next session", async () => {
+    const folder = tempDir();
+    writeJson(folder, "package.json", { name: "kept" });
+    const file = path.join(tempDir(), "monitored.json");
+    await post(await start([], null, file), folder);
+
+    const next = await start([], null, file);
+    const state = JSON.parse((await request(next, "/api/state", { token: TOKEN })).body) as {
+      projects: ProjectStatus[];
+    };
+    assert.ok(state.projects.some((p) => p.name === "kept"));
+  });
+
+  it("removes only what the folder added, and never touches the folder", async () => {
+    const folder = tempDir();
+    writeJson(folder, "package.json", { name: "temp-project" });
+    const file = path.join(tempDir(), "monitored.json");
+    const s = await start([], null, file);
+    await post(s, folder);
+
+    const res = await post(s, folder, "/api/monitored/remove");
+    assert.equal(res.status, 200);
+    const state = JSON.parse((await request(s, "/api/state", { token: TOKEN })).body) as {
+      monitored: string[];
+      projects: ProjectStatus[];
+    };
+    assert.deepEqual(state.monitored, []);
+    assert.deepEqual(state.projects.map((p) => p.name).sort(), ["alpha", "beta"]);
+    assert.equal(readFile(folder, "package.json").includes("temp-project"), true);
+  });
+
+  it("keeps a project the configured roots found when its added folder is removed", async () => {
+    const folder = tempDir();
+    writeJson(folder, "package.json", { name: "both" });
+    const s = await startUiServer({
+      projects: [{ name: "both", path: folder, packageManager: "npm", hasGit: false }],
+      config: testConfig(),
+      token: TOKEN,
+      cachePath: null,
+      monitoredPath: null,
+      collect: { status: fakes([]).status },
+    });
+    servers.push(s);
+    const added = JSON.parse((await post(s, folder)).body) as { added: unknown[]; alreadyListed: number };
+    assert.equal(added.added.length, 0);
+    assert.equal(added.alreadyListed, 1);
+    await post(s, folder, "/api/monitored/remove");
+    const state = JSON.parse((await request(s, "/api/state", { token: TOKEN })).body) as { projects: ProjectStatus[] };
+    assert.deepEqual(state.projects.map((p) => p.name), ["both"]);
+  });
+
+  it("explains a folder with no projects in it", async () => {
+    const s = await start();
+    const res = await post(s, tempDir());
+    assert.equal(res.status, 400);
+    assert.match(JSON.parse(res.body).error, /No package\.json/);
+  });
+
+  it("refuses a missing folder, a relative path and a non-string", async () => {
+    const s = await start();
+    assert.match(JSON.parse((await post(s, "/nonexistent/depstorm-test")).body).error, /No folder at/);
+    assert.match(JSON.parse((await post(s, "projects/app")).body).error, /full path/);
+    assert.equal((await post(s, 42)).status, 400);
+  });
+
+  it("refuses the same folder twice", async () => {
+    const folder = tempDir();
+    writeJson(folder, "package.json", { name: "twice" });
+    const s = await start();
+    assert.equal((await post(s, folder)).status, 200);
+    assert.equal((await post(s, folder)).status, 409);
+  });
+
+  it("needs the token", async () => {
+    const s = await start();
+    const res = await request(s, "/api/monitored", { method: "POST", body: JSON.stringify({ path: tempDir() }) });
+    assert.equal(res.status, 403);
+  });
+
+  it("refuses an oversized body", async () => {
+    const s = await start();
+    const res = await request(s, "/api/monitored", {
+      method: "POST",
+      token: TOKEN,
+      body: JSON.stringify({ path: "/" + "a".repeat(20_000) }),
+    });
+    assert.equal(res.status, 400);
   });
 });

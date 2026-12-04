@@ -48,6 +48,10 @@ on Linux):
 | `config` | none; a `.depstormrc*` in your home folder is still found |
 | `port` | a free port |
 
+To monitor a repository outside those roots, use **Add folder** on the
+dashboard; the list it keeps (`~/.config/depstorm/monitored.json`) is shared
+with `depstorm ui` in the terminal.
+
 The server's output goes to `server.log` in the app's log folder
 (`~/Library/Logs/com.arbxz.depstorm/` on macOS). If it cannot start, the
 window says why and shows the end of that log.

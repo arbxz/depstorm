@@ -4,6 +4,13 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { discoverProjects } from "./discover.js";
+import {
+  defaultMonitoredPath,
+  expandFolder,
+  readMonitored,
+  writeMonitored,
+} from "./monitored.js";
 import { mapWithLimit, Semaphore } from "./semaphore.js";
 import {
   attentionLevel,
@@ -20,6 +27,8 @@ import type { DepstormConfig, ProjectInfo } from "./types.js";
  * every API call must carry the token printed into the page, so another
  * site open in the same browser cannot read the status or trigger audits.
  * Nothing it serves changes a project: the heaviest action is an audit.
+ * The one thing it writes besides its cache is the list of folders the user
+ * chose to monitor.
  */
 
 /** The page's own files, shipped beside dist/ and src/ */
@@ -51,6 +60,8 @@ export interface UiServerOptions {
   port?: number;
   /** Where audit and CI results are kept between runs; null keeps them in memory */
   cachePath?: string | null;
+  /** Folders added from the page; null keeps them in memory */
+  monitoredPath?: string | null;
   /** Fixed for tests; random otherwise */
   token?: string;
   /** Replaces the real collectors in tests */
@@ -61,7 +72,11 @@ export interface Collectors {
   status: typeof collectProjectStatus;
   audit: typeof auditProject;
   ci: typeof collectCi;
+  discover: (folder: string, config: DepstormConfig) => Promise<ProjectInfo[]>;
 }
+
+/** Largest JSON body the API accepts; a folder path is all it ever needs. */
+const MAX_BODY = 16 * 1024;
 
 export interface UiServer {
   url: string;
@@ -86,9 +101,35 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
     status: collectProjectStatus,
     audit: auditProject,
     ci: collectCi,
-    ...opts.collect,
+    discover: (folder, config) => discoverProjects([folder], config),
   };
+  for (const [key, fn] of Object.entries(opts.collect ?? {})) {
+    if (fn) (collect as unknown as Record<string, unknown>)[key] = fn;
+  }
+  const monitoredPath =
+    opts.monitoredPath === undefined ? defaultMonitoredPath() : opts.monitoredPath;
   const byId = new Map(opts.projects.map((p) => [projectId(p.path), p]));
+  // Where each project came from: the configured roots (null) or a folder the
+  // user added. A project both found and added counts as configured, so
+  // removing the folder never hides it.
+  const source = new Map<string, string | null>(
+    opts.projects.map((p) => [projectId(p.path), null]),
+  );
+  let monitored = await readMonitored(monitoredPath);
+  for (const folder of monitored) {
+    const found = await collect.discover(folder, opts.config).catch(() => []);
+    for (const p of found) {
+      const id = projectId(p.path);
+      if (byId.has(id)) continue;
+      byId.set(id, p);
+      source.set(id, folder);
+    }
+  }
+  const decorate = (s: ProjectStatus) => ({
+    ...s,
+    level: attentionLevel(s),
+    addedFrom: source.get(s.id) ?? null,
+  });
   const audits = new Semaphore(3);
 
   const cache: Record<string, Cached> = await readCache(cachePath);
@@ -113,7 +154,7 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
 
   // First paint: git state for every project, plus whatever the last session
   // audited. Network work waits until the page asks for it.
-  const initial = await mapWithLimit(opts.projects, 8, (p) =>
+  const initial = await mapWithLimit([...byId.values()], 8, (p) =>
     collect.status(p).then(withCache),
   );
   for (const s of initial) state.set(s.id, s);
@@ -161,7 +202,64 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
       return send(res, 200, {
         generatedAt: new Date().toISOString(),
         home: os.homedir(),
-        projects: [...state.values()].map(withLevel),
+        monitored,
+        projects: [...state.values()].map(decorate),
+      });
+    }
+
+    const removing = url.pathname === "/api/monitored/remove";
+    if (req.method === "POST" && (url.pathname === "/api/monitored" || removing)) {
+      const body = await readJson(req);
+      if (typeof body?.path !== "string") return send(res, 400, { error: "Send { \"path\": \"…\" }." });
+      let folder: string;
+      try {
+        folder = expandFolder(body.path);
+      } catch (err) {
+        return send(res, 400, { error: (err as Error).message });
+      }
+
+      if (removing) {
+        if (!monitored.includes(folder)) {
+          return send(res, 404, { error: "That folder is not on the monitored list." });
+        }
+        monitored = monitored.filter((f) => f !== folder);
+        await writeMonitored(monitoredPath, monitored);
+        const removed: string[] = [];
+        for (const [id, from] of source) {
+          if (from !== folder) continue;
+          source.delete(id);
+          byId.delete(id);
+          state.delete(id);
+          removed.push(id);
+        }
+        return send(res, 200, { monitored, removed });
+      }
+
+      const stat = await fs.stat(folder).catch(() => null);
+      if (!stat?.isDirectory()) return send(res, 400, { error: `No folder at ${folder}.` });
+      if (monitored.includes(folder)) {
+        return send(res, 409, { error: "That folder is already monitored." });
+      }
+      const found = await collect.discover(folder, opts.config);
+      if (found.length === 0) {
+        return send(res, 400, {
+          error: `No package.json in ${folder} or the ${opts.config.scanDepth} levels below it.`,
+        });
+      }
+      const fresh = found.filter((p) => !byId.has(projectId(p.path)));
+      for (const p of fresh) {
+        byId.set(projectId(p.path), p);
+        source.set(projectId(p.path), folder);
+      }
+      const added = await mapWithLimit(fresh, 8, (p) => collect.status(p).then(withCache));
+      for (const st of added) state.set(st.id, st);
+      monitored = [...monitored, folder];
+      await writeMonitored(monitoredPath, monitored);
+      return send(res, 200, {
+        folder,
+        monitored,
+        added: added.map(decorate),
+        alreadyListed: found.length - fresh.length,
       });
     }
 
@@ -185,9 +283,10 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
           // undefined means gh could not answer: keep the last known run
           ci: ci === undefined ? current?.ci : ci,
         };
-        state.set(m[1], next);
+        // Removed from the monitored list while this ran: keep it removed.
+        if (byId.has(m[1])) state.set(m[1], next);
         await saveCache();
-        return send(res, 200, withLevel(next));
+        return send(res, 200, decorate(next));
       }
 
       const audit = await audits.run(() => collect.audit(project, opts.config));
@@ -196,9 +295,9 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
         audit,
         auditedAt: new Date().toISOString(),
       };
-      state.set(m[1], next);
+      if (byId.has(m[1])) state.set(m[1], next);
       await saveCache();
-      return send(res, 200, withLevel(next));
+      return send(res, 200, decorate(next));
     }
 
     return send(res, 404, { error: "Not found" });
@@ -223,10 +322,6 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
   };
 }
 
-function withLevel(s: ProjectStatus) {
-  return { ...s, level: attentionLevel(s) };
-}
-
 function send(res: http.ServerResponse, code: number, body: unknown): void {
   if (res.headersSent) return void res.end();
   res.writeHead(code, {
@@ -235,6 +330,22 @@ function send(res: http.ServerResponse, code: number, body: unknown): void {
     "x-content-type-options": "nosniff",
   });
   res.end(JSON.stringify(body));
+}
+
+async function readJson(req: http.IncomingMessage): Promise<{ path?: unknown } | null> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY) return null;
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf-8"));
+    return value && typeof value === "object" ? (value as { path?: unknown }) : null;
+  } catch {
+    return null;
+  }
 }
 
 async function readCache(cachePath: string | null): Promise<Record<string, Cached>> {

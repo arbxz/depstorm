@@ -22,6 +22,8 @@ const ICONS = {
   "circle-alert": '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
   "scan-search": '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/>',
   workflow: '<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>',
+  "folder-plus": '<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 };
 
 const SEVERITIES = ["critical", "high", "moderate", "low", "info"];
@@ -36,6 +38,8 @@ const LEVEL_TEXT = {
 
 const state = {
   projects: [],
+  monitored: [],
+  removing: new Set(),
   home: "",
   view: "all",
   filter: "",
@@ -114,16 +118,19 @@ function announce(text) {
 
 // ---------- API ----------
 
-async function api(path, method = "GET") {
-  const res = await fetch(path, { method, headers: { "x-depstorm-token": TOKEN } });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
-  return body;
+async function api(path, method = "GET", body) {
+  const headers = { "x-depstorm-token": TOKEN };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
 }
 
 async function load() {
   const data = await api("/api/state");
   state.projects = data.projects;
+  state.monitored = data.monitored || [];
   state.home = data.home || "";
   renderAll();
   document.getElementById("list").removeAttribute("aria-busy");
@@ -325,6 +332,7 @@ function renderRow(p) {
     h("span", { class: "truncate" }, p.name),
     g?.detached ? chip("Detached HEAD", "warn", "git-branch") : g?.branch ? chip(g.branch, "accent", "git-branch") : null,
     p.version ? chip(`v${p.version}`) : null,
+    p.addedFrom ? chip("Added", "quiet", "folder-plus") : null,
   );
   const sub = h(
     "div",
@@ -488,9 +496,114 @@ function renderToolbarButtons() {
   document.getElementById("updated").textContent = state.bulk ? "" : `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
+function renderMonitored() {
+  const wrap = document.getElementById("monitored");
+  wrap.hidden = state.monitored.length === 0;
+  document.getElementById("monitored-list").replaceChildren(
+    ...state.monitored.map((folder) =>
+      h(
+        "li",
+        {},
+        h(
+          "span",
+          { class: "chip removable" },
+          h("span", { class: "mono" }, tildify(folder)),
+          h(
+            "button",
+            {
+              type: "button",
+              "aria-label": `Stop monitoring ${tildify(folder)}`,
+              title: "Stop monitoring (the folder is not touched)",
+              disabled: state.removing.has(folder),
+              onclick: () => removeFolder(folder),
+            },
+            icon("x"),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 function renderAll() {
   renderHero();
+  renderMonitored();
   renderList();
+}
+
+// ---------- Monitored folders ----------
+
+const form = () => document.getElementById("add-form");
+const field = () => document.getElementById("add-path");
+
+function setAddOpen(open) {
+  form().hidden = !open;
+  document.getElementById("add-open").setAttribute("aria-expanded", String(open));
+  if (open) field().focus();
+  else {
+    setAddError("");
+    field().value = "";
+    document.getElementById("add-open").focus();
+  }
+}
+
+function setAddError(message) {
+  const err = document.getElementById("add-error");
+  err.textContent = message;
+  err.hidden = !message;
+  field().setAttribute("aria-invalid", message ? "true" : "false");
+}
+
+async function addFolder(event) {
+  event.preventDefault();
+  const value = field().value.trim();
+  if (!value) {
+    setAddError("Enter a folder path.");
+    field().focus();
+    return;
+  }
+  const submit = document.getElementById("add-submit");
+  submit.disabled = true;
+  submit.textContent = "Adding…";
+  setAddError("");
+  try {
+    const res = await api("/api/monitored", "POST", { path: value });
+    state.monitored = res.monitored;
+    state.projects.push(...res.added);
+    const n = res.added.length;
+    const note = res.alreadyListed ? `, ${res.alreadyListed} already listed` : "";
+    announce(`Now monitoring ${tildify(res.folder)}: ${plural(n, "project")} added${note}`);
+    setAddOpen(false);
+    renderAll();
+    // Show what was added: the new rows are "Not audited", so they sort in
+    // the middle of the list.
+    const first = res.added[0] && document.querySelector(`.project[data-id="${CSS.escape(res.added[0].id)}"]`);
+    first?.scrollIntoView({ block: "center" });
+  } catch (err) {
+    setAddError(err.message);
+    field().focus();
+  } finally {
+    submit.disabled = false;
+    submit.textContent = "Add";
+  }
+}
+
+async function removeFolder(folder) {
+  state.removing.add(folder);
+  renderMonitored();
+  try {
+    const res = await api("/api/monitored/remove", "POST", { path: folder });
+    state.monitored = res.monitored;
+    const gone = new Set(res.removed);
+    state.projects = state.projects.filter((p) => !gone.has(p.id));
+    announce(`Stopped monitoring ${tildify(folder)}: ${plural(gone.size, "project")} removed from the list`);
+  } catch (err) {
+    announce(`Could not stop monitoring ${tildify(folder)}: ${err.message}`);
+  } finally {
+    state.removing.delete(folder);
+    renderAll();
+    document.getElementById("add-open").focus();
+  }
 }
 
 function setView(view) {
@@ -508,6 +621,12 @@ document.getElementById("filter").addEventListener("input", (e) => {
   renderList();
 });
 document.getElementById("audit-all").addEventListener("click", () => bulk("audit"));
+document.getElementById("add-open").addEventListener("click", () => setAddOpen(form().hidden));
+document.getElementById("add-cancel").addEventListener("click", () => setAddOpen(false));
+document.getElementById("add-form").addEventListener("submit", addFolder);
+document.getElementById("add-form").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") setAddOpen(false);
+});
 document.getElementById("refresh-all").addEventListener("click", () => bulk("refresh"));
 
 // Skeleton rows keep the layout still while the first status loads.

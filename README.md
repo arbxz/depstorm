@@ -139,13 +139,21 @@ depstorm ui --root ~/projects           # opens http://127.0.0.1:4710/
 depstorm ui -c depstorm.json --port 4800 --no-open
 ```
 
-It is read-only. Opening it reads each repository's git state and shows the
+It never changes a project. Opening it reads each repository's git state and shows the
 audit results from the last session; nothing touches the network until you
 ask. **Audit** runs the same audit as `run` (with your ignore rules), three
 projects at a time. **Refresh git** runs `git fetch --no-tags origin` so ahead
 and behind are current, and asks the GitHub CLI (`gh`) for the latest run if
 it is installed and signed in. Nothing is fixed, committed, merged or pushed
 from the page.
+
+**Add folder** monitors a repository that is not under your roots: give a
+full path (`~` works) to a project or to a folder holding several, and
+depstorm discovers it the way it discovers roots, so workspace members come
+with it. Added folders are listed above the projects with a button to stop
+monitoring them, which only removes them from the list. The list is kept in
+`~/.config/depstorm/monitored.json` (`$XDG_CONFIG_HOME`, or `%APPDATA%` on
+Windows) and applies to every `depstorm ui` session and the desktop app.
 
 Audit and CI results are kept in `~/.cache/depstorm/ui.json` (or
 `$XDG_CACHE_HOME/depstorm/ui.json`) so the next session starts with them;
@@ -585,8 +593,10 @@ random token that is written into the page when it is served, so another site
 open in the same browser cannot read the status or start an audit. Requests
 with a Host header other than `127.0.0.1`, `localhost` or `[::1]` on its own
 port are refused, which stops DNS rebinding. The server answers for the
-projects it discovered at start-up and no others: the page sends ids, never
-paths. The page runs under a CSP of `default-src 'self'` and inserts all
+projects it discovered at start-up, plus folders added through **Add
+folder**: the page sends ids, never paths, except when adding or removing a
+folder, which must be a full path to an existing folder with a project in it.
+Request bodies are capped at 16 KB. The page runs under a CSP of `default-src 'self'` and inserts all
 project and advisory text as text, never as HTML.
 
 ## Known limitations
