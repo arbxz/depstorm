@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="depstorm-token" content="%%TOKEN%%" />
+    <meta name="color-scheme" content="light dark" />
+    <title>depstorm</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="wallpaper" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="app">
+      <header class="titlebar glass">
+        <div class="brand">
+          <span class="app-icon" data-icon="cloud-lightning"></span>
+          <span>depstorm</span>
+        </div>
+        <span class="grow"></span>
+        <span class="updated muted" id="updated"></span>
+        <button class="btn sm" id="refresh-all" type="button">
+          <span data-icon="refresh-cw"></span><span>Refresh git</span>
+        </button>
+        <button class="btn sm primary" id="audit-all" type="button">
+          <span data-icon="scan-search"></span><span>Audit all</span>
+        </button>
+      </header>
+
+      <main class="scroll" id="main">
+        <section class="hero glass" aria-labelledby="hero-title" id="hero">
+          <div>
+            <div class="kicker" id="hero-title">Open advisories</div>
+            <div class="big num" id="total">–</div>
+            <div class="secondary" id="hero-sub">Loading projects…</div>
+          </div>
+          <div class="tiles" id="tiles"></div>
+          <div class="bar thick" id="sev-bar" role="img" aria-label="No audit results yet"></div>
+          <div class="legend" id="legend"></div>
+        </section>
+
+        <div class="toolbar">
+          <label class="search">
+            <span data-icon="search"></span>
+            <span class="sr-only">Filter projects</span>
+            <input id="filter" type="search" placeholder="Filter by name or branch" autocomplete="off" />
+          </label>
+          <div class="segmented" role="group" aria-label="Show" id="view">
+            <button type="button" data-view="all" aria-pressed="true">All</button>
+            <button type="button" data-view="attention" aria-pressed="false">Needs attention</button>
+            <button type="button" data-view="advisories" aria-pressed="false">Advisories</button>
+            <button type="button" data-view="git" aria-pressed="false">Local changes</button>
+          </div>
+        </div>
+
+        <h2 class="list-title" id="list-title">Projects</h2>
+        <div class="list glass" id="list" aria-busy="true" aria-labelledby="list-title"></div>
+        <p class="foot muted">
+          Read-only. Ahead and behind compare with the last fetch; “Refresh git” fetches from origin.
+          Audits use your depstorm config’s ignore rules.
+        </p>
+      </main>
+    </div>
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" id="announce"></div>
+  </body>
+</html>
