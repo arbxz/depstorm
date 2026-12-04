@@ -38,6 +38,7 @@ import {
 import { reportOverrideDrift } from "./overrides.js";
 import { DEFAULT_RELEASE_BRANCHES, releaseRepository } from "./release.js";
 import { printSummary, saveHtmlReport, saveJsonReport } from "./report.js";
+import { researchMajorUpgrades } from "./research.js";
 import { runSonarCheck } from "./sonar.js";
 import { verifyBuild } from "./verify.js";
 import {
@@ -127,6 +128,12 @@ export async function runPipeline(
   });
 
   reports.push(...grouped.flat());
+
+  // After every repository is done, so lookups never sit between a fix and
+  // its commit. Read-only, and a failure only costs the research itself.
+  if (config.research !== false) {
+    await researchMajorUpgrades(reports, config);
+  }
 
   printSummary(reports);
 

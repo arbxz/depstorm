@@ -39,6 +39,10 @@ how the package used to work:
 - **The registry**: publish dates (the cooldown), `engines.node`, and whether
   the dependent has released a version that accepts the fix.
 
+depstorm does the first three itself for fixes that need a new major (see
+"Upgrade research" in the README): read its 🔬 section before deciding, and
+check anything listed under "Not retrieved" by hand.
+
 Cite what was retrieved in the commit message: the advisory id, the release
 note that mattered, the call site that was checked. When the sources can't be
 retrieved, say so and leave the decision to the owner.

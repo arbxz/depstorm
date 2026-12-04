@@ -8,6 +8,7 @@ import {
   type ProjectReport,
   type RestoreStashResult,
   type Severity,
+  type UpgradeResearch,
   type Vulnerability,
 } from "./types.js";
 
@@ -131,6 +132,38 @@ function printSeverityCounts(counts: Record<Severity, number>): void {
 /**
  * Print a summary to the console
  */
+/** One researched major upgrade, compact enough to read in a terminal. */
+function printUpgradeResearch(u: UpgradeResearch): void {
+  const from = u.installed.length > 0 ? u.installed.join(", ") : "?";
+  console.log(
+    `    🔬 ${u.package} ${from} → ${u.needed} (${String(u.advisories.length)} advisor${u.advisories.length === 1 ? "y" : "ies"}), only fixed in a newer major:`,
+  );
+  if (u.releaseNotes) {
+    console.log(`       Release notes (${u.releaseNotes.source}):`);
+    for (const line of u.releaseNotes.excerpt.slice(0, 8)) {
+      console.log(`         ${line}`);
+    }
+    if (u.releaseNotes.excerpt.length > 8) {
+      console.log("         … more in the HTML report");
+    }
+  }
+  for (const d of u.dependents) {
+    console.log(`       ${d.name}@${d.version} declares ${u.package} ${d.declares}`);
+    for (const site of d.callSites) {
+      console.log(`         ${site.file}:${String(site.line)}  ${site.code}`);
+    }
+    if (d.latest) {
+      console.log(
+        `         latest ${d.latest.version}: ${d.latest.acceptsNeeded ? `accepts ${u.needed}` : `still declares ${d.latest.declares ?? "?"}`}`,
+      );
+    }
+  }
+  for (const gap of u.notRetrieved) {
+    console.log(`       ⚠️  Not retrieved — ${gap}`);
+  }
+  console.log(`    👉 ${u.verdict}`);
+}
+
 export function printSummary(reports: ProjectReport[]): void {
   console.log("\n" + "=".repeat(60));
   console.log("  DEPSTORM — AUDIT REPORT");
@@ -237,6 +270,10 @@ export function printSummary(reports: ProjectReport[]): void {
       } else {
         console.log(`    ℹ️  No fixes applied — ${fix.skippedReason ?? "n/a"}`);
       }
+    }
+
+    for (const research of report.majorUpgrades ?? []) {
+      printUpgradeResearch(research);
     }
 
     if (sonar) {
@@ -872,6 +909,8 @@ export async function saveHtmlReport(
     <p class="empty" id="empty" hidden>No projects match those filters.</p>
   </div>
 
+  ${upgradeResearchHtml(reports)}
+
   ${
     sonarDetailRows
       ? `<h2>Code quality (SonarJS)</h2>
@@ -981,6 +1020,65 @@ export async function saveHtmlReport(
  * Report content includes package names and linter messages, which are
  * ultimately third-party strings.
  */
+/**
+ * The researched major upgrades: what the fixed release changes, which
+ * installed packages hold it back, and where their code uses it.
+ */
+function upgradeResearchHtml(reports: ProjectReport[]): string {
+  const blocks = reports.flatMap((r) =>
+    (r.majorUpgrades ?? []).map((u) => {
+      const advisories = u.advisories
+        .slice(0, 6)
+        .map(
+          (a) =>
+            `<li><span class="pill" style="--pill:${SEVERITY_HEX[a.severity] ?? SEVERITY_HEX.info}">${escapeHtml(a.severity)}</span> ${
+              /^https?:\/\//.test(a.url)
+                ? `<a href="${escapeHtml(a.url)}" rel="noopener noreferrer">${escapeHtml(a.title)}</a>`
+                : escapeHtml(a.title)
+            }</li>`,
+        )
+        .join("");
+      const more =
+        u.advisories.length > 6
+          ? `<li class="muted">… and ${String(u.advisories.length - 6)} more</li>`
+          : "";
+      const notes = u.releaseNotes
+        ? `<h4>Release notes</h4><p class="muted note"><a href="${escapeHtml(u.releaseNotes.source)}" rel="noopener noreferrer">${escapeHtml(u.releaseNotes.source)}</a></p><pre class="build">${escapeHtml(u.releaseNotes.excerpt.join("\n"))}</pre>`
+        : "";
+      const dependents = u.dependents
+        .map((d) => {
+          const sites = d.callSites
+            .map((c) => `${escapeHtml(c.file)}:${String(c.line)}  ${escapeHtml(c.code)}`)
+            .join("\n");
+          const latest = d.latest
+            ? d.latest.acceptsNeeded
+              ? `latest ${escapeHtml(d.latest.version)} accepts ${escapeHtml(u.needed)}`
+              : `latest ${escapeHtml(d.latest.version)} still declares ${escapeHtml(d.latest.declares ?? "?")}`
+            : "latest release unknown";
+          return `<li><code>${escapeHtml(d.name)}@${escapeHtml(d.version)}</code> declares ${escapeHtml(d.declares)}; ${latest}${
+            sites ? `<pre class="build">${sites}</pre>` : ""
+          }</li>`;
+        })
+        .join("");
+      const gaps = u.notRetrieved
+        .map((g) => `<li>${escapeHtml(g)}</li>`)
+        .join("");
+      return `<section class="remedy">
+    <h3>${escapeHtml(r.project.name)}: ${escapeHtml(u.package)} ${escapeHtml(u.installed.join(", ") || "?")} → ${escapeHtml(u.needed)}</h3>
+    <p><strong>${escapeHtml(u.verdict)}</strong></p>
+    <h4>Advisories</h4><ul>${advisories}${more}</ul>
+    ${notes}
+    ${dependents ? `<h4>Held back by</h4><ul>${dependents}</ul>` : ""}
+    ${gaps ? `<h4>Not retrieved</h4><ul class="muted">${gaps}</ul>` : ""}
+  </section>`;
+    }),
+  );
+  if (blocks.length === 0) return "";
+  return `<h2>Upgrades that need a new major</h2>
+  <p class="muted note">depstorm does not cross a major on its own. These are the sources for deciding.</p>
+  ${blocks.join("\n  ")}`;
+}
+
 function escapeHtml(value: unknown): string {
   return String(value)
     .replace(/&/g, "&amp;")
