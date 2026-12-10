@@ -1,8 +1,9 @@
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
-import { allowedHost, startUiServer, type Collectors, type UiServer } from "../src/ui-server.js";
+import { allowedHost, startUiServer, UI_DIR, type Collectors, type UiServer } from "../src/ui-server.js";
 import { projectId, type ProjectStatus } from "../src/status.js";
 import type { AuditResult, ProjectInfo } from "../src/types.js";
 import {
@@ -158,7 +159,16 @@ describe("depstorm ui server", () => {
     assert.equal((await request(s, "/styles.css")).status, 200);
   });
 
-  it("serves nothing outside its own three files", async () => {
+  it("serves the favicon as unaltered PNG bytes", async () => {
+    const s = await start();
+    const res = await request(s, "/depstorm.png");
+    assert.equal(res.status, 200);
+    assert.equal(res.headers["content-type"], "image/png");
+    const onDisk = await fs.stat(path.join(UI_DIR, "depstorm.png"));
+    assert.equal(Number(res.headers["content-length"]), onDisk.size);
+  });
+
+  it("serves nothing outside its own files", async () => {
     const s = await start();
     assert.equal((await request(s, "/../package.json")).status, 404);
     assert.equal((await request(s, "/index.html")).status, 404);

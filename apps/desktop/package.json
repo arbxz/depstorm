@@ -8,7 +8,7 @@
     "runtime": "pnpm -w run bundle",
     "dev": "pnpm run runtime && tauri dev",
     "build": "pnpm run runtime && tauri build",
-    "icon": "tauri icon icon.svg",
+    "icon": "tauri icon icon.png",
     "tauri": "tauri"
   },
   "devDependencies": {

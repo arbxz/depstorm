@@ -38,12 +38,14 @@ const STATIC: Record<string, string> = {
   "/": "index.html",
   "/app.js": "app.js",
   "/styles.css": "styles.css",
+  "/depstorm.png": "depstorm.png",
 };
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
+  ".png": "image/png",
 };
 
 export function defaultCachePath(): string {
@@ -182,9 +184,12 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
       const body =
         file === "index.html"
           ? page
-          : await fs.readFile(path.join(UI_DIR, file), "utf-8");
+          : file.endsWith(".png")
+            ? await fs.readFile(path.join(UI_DIR, file))
+            : await fs.readFile(path.join(UI_DIR, file), "utf-8");
       res.writeHead(200, {
         "content-type": TYPES[path.extname(file)],
+        "content-length": Buffer.byteLength(body),
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
