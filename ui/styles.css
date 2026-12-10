@@ -307,19 +307,13 @@ svg.i {
 }
 
 /* ---------- Controls (gnom: outlined, fill only on hover/press) ---------- */
+/* The coloured drawing from the app icon; already cut to its own squircle */
 .app-icon {
   width: 26px;
   height: 26px;
-  border-radius: 5px;
-  display: grid;
-  place-items: center;
-  color: var(--text);
+  display: block;
   flex: none;
-  border: 1px solid var(--glass-border);
-  background: var(--glass-control);
-  box-shadow: var(--specular);
 }
-.app-icon svg.i { width: 15px; height: 15px; }
 .btn {
   display: inline-flex;
   align-items: center;
