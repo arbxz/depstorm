@@ -290,6 +290,9 @@ svg.i {
   overflow: auto;
   padding: 18px 22px 48px;
   scrollbar-width: thin;
+  /* Reserve the scrollbar's room on both sides, so switching between a short
+     and a long list doesn't shift the centred content sideways */
+  scrollbar-gutter: stable both-edges;
   overscroll-behavior: contain;
 }
 .scroll > * {
