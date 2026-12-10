@@ -4,6 +4,8 @@
   color-scheme: light;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", Consolas, monospace;
+  /* Every control in a row (button, field, search, segmented group) is this tall */
+  --control: 36px;
 
   --bg: #eef0f6;
   /* Glass recipe: low-alpha fill, heavy blur + saturation, light rim, specular top edge. */
@@ -219,6 +221,9 @@ a:hover {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* An icon's wrapper is only as tall as the icon, so it centres in its control
+   instead of sitting on the text baseline */
+[data-icon] { display: inline-flex; flex: none; }
 svg.i {
   width: 16px;
   height: 16px;
@@ -319,7 +324,7 @@ svg.i {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
+  height: var(--control);
   padding: 0 14px;
   border-radius: var(--pill);
   border: 1px solid var(--glass-border);
@@ -334,10 +339,10 @@ svg.i {
 .btn:active { transform: scale(0.97); background: var(--press); }
 .btn:disabled { opacity: 0.4; cursor: default; transform: none; background: transparent; }
 .btn.primary { border-color: var(--line-strong); }
-.btn.sm { min-height: 34px; padding: 0 12px; font-size: 12.5px; }
+.btn.sm { padding: 0 12px; font-size: 12.5px; }
 .icon-btn {
-  width: 36px;
-  height: 36px;
+  width: var(--control);
+  height: var(--control);
   display: inline-grid;
   place-items: center;
   border: 0;
@@ -386,7 +391,7 @@ svg.i {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  height: var(--control);
   padding: 0 12px;
   border-radius: var(--pill);
   border: 1px solid var(--glass-border);
@@ -399,6 +404,8 @@ svg.i {
 .search input { border: 0; outline: 0; background: transparent; flex: 1; min-width: 0; color: var(--text); }
 .segmented {
   display: inline-flex;
+  align-items: stretch;
+  height: var(--control);
   padding: 2px;
   border-radius: var(--pill);
   border: 1px solid var(--glass-border);
@@ -413,7 +420,9 @@ svg.i {
   flex: none;
   border: 1px solid transparent;
   background: transparent;
-  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0 12px;
   border-radius: var(--pill);
   font-size: 12.5px;
@@ -592,10 +601,10 @@ svg.i {
 }
 .add[hidden], .monitored[hidden] { display: none; }
 .add label { font-weight: 600; }
-.add-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.add-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .field {
   flex: 1 1 260px;
-  height: 36px;
+  height: var(--control);
   padding: 0 12px;
   border-radius: var(--pill);
   border: 1px solid var(--glass-border);
