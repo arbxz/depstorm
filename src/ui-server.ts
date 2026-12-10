@@ -20,6 +20,7 @@ import {
   projectId,
   type ProjectStatus,
 } from "./status.js";
+import { defaultPrefsPath, isTheme, readPrefs, writePrefs } from "./prefs.js";
 import type { DepstormConfig, ProjectInfo } from "./types.js";
 
 /**
@@ -27,8 +28,8 @@ import type { DepstormConfig, ProjectInfo } from "./types.js";
  * every API call must carry the token printed into the page, so another
  * site open in the same browser cannot read the status or trigger audits.
  * Nothing it serves changes a project: the heaviest action is an audit.
- * The one thing it writes besides its cache is the list of folders the user
- * chose to monitor.
+ * Besides its cache it writes the folders the user chose to monitor and the
+ * page's theme.
  */
 
 /** The page's own files, shipped beside dist/ and src/ */
@@ -64,6 +65,8 @@ export interface UiServerOptions {
   cachePath?: string | null;
   /** Folders added from the page; null keeps them in memory */
   monitoredPath?: string | null;
+  /** The page's theme; null keeps it in memory */
+  prefsPath?: string | null;
   /** Fixed for tests; random otherwise */
   token?: string;
   /** Replaces the real collectors in tests */
@@ -118,6 +121,8 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
     opts.projects.map((p) => [projectId(p.path), null]),
   );
   let monitored = await readMonitored(monitoredPath);
+  const prefsPath = opts.prefsPath === undefined ? defaultPrefsPath() : opts.prefsPath;
+  let prefs = await readPrefs(prefsPath);
   for (const folder of monitored) {
     const found = await collect.discover(folder, opts.config).catch(() => []);
     for (const p of found) {
@@ -161,8 +166,13 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
   );
   for (const s of initial) state.set(s.id, s);
 
-  const page = (await fs.readFile(path.join(UI_DIR, "index.html"), "utf-8"))
+  const template = (await fs.readFile(path.join(UI_DIR, "index.html"), "utf-8"))
     .replace("%%TOKEN%%", token);
+  // The theme goes into the markup, so the first paint is already right.
+  const page = () =>
+    prefs.theme === "system"
+      ? template
+      : template.replace('<html lang="en">', `<html lang="en" data-theme="${prefs.theme}">`);
 
   let port = opts.port ?? 0;
 
@@ -183,7 +193,7 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
       if (!file || req.method !== "GET") return send(res, 404, { error: "Not found" });
       const body =
         file === "index.html"
-          ? page
+          ? page()
           : file.endsWith(".png")
             ? await fs.readFile(path.join(UI_DIR, file))
             : await fs.readFile(path.join(UI_DIR, file), "utf-8");
@@ -208,8 +218,19 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServer> {
         generatedAt: new Date().toISOString(),
         home: os.homedir(),
         monitored,
+        theme: prefs.theme,
         projects: [...state.values()].map(decorate),
       });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/prefs") {
+      const body = await readJson(req);
+      if (!isTheme(body?.theme)) {
+        return send(res, 400, { error: 'Send { "theme": "system" | "light" | "dark" }.' });
+      }
+      prefs = { ...prefs, theme: body.theme };
+      await writePrefs(prefsPath, prefs);
+      return send(res, 200, prefs);
     }
 
     const removing = url.pathname === "/api/monitored/remove";
@@ -337,7 +358,9 @@ function send(res: http.ServerResponse, code: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req: http.IncomingMessage): Promise<{ path?: unknown } | null> {
+async function readJson(
+  req: http.IncomingMessage,
+): Promise<{ path?: unknown; theme?: unknown } | null> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
@@ -347,7 +370,7 @@ async function readJson(req: http.IncomingMessage): Promise<{ path?: unknown } |
   }
   try {
     const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf-8"));
-    return value && typeof value === "object" ? (value as { path?: unknown }) : null;
+    return value && typeof value === "object" ? (value as { path?: unknown; theme?: unknown }) : null;
   } catch {
     return null;
   }

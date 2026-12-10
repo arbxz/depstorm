@@ -640,3 +640,12 @@ svg.i {
 }
 .chip.removable button:hover { background: var(--hover); color: var(--text); }
 .chip.removable button:disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- Theme switch ---------- */
+.segmented.theme button {
+  width: 32px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+}
+.segmented.theme .i { width: 15px; height: 15px; }

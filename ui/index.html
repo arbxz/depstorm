@@ -20,6 +20,11 @@
         </div>
         <span class="grow"></span>
         <span class="updated muted" id="updated"></span>
+        <div class="segmented theme" role="group" aria-label="Theme" id="theme">
+          <button type="button" data-theme-choice="system" aria-pressed="true" title="Match the system"><span data-icon="monitor"></span><span class="sr-only">Match the system</span></button>
+          <button type="button" data-theme-choice="light" aria-pressed="false" title="Light"><span data-icon="sun"></span><span class="sr-only">Light</span></button>
+          <button type="button" data-theme-choice="dark" aria-pressed="false" title="Dark"><span data-icon="moon"></span><span class="sr-only">Dark</span></button>
+        </div>
         <button class="btn sm" id="refresh-all" type="button">
           <span data-icon="refresh-cw"></span><span>Refresh git</span>
         </button>

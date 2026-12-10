@@ -24,6 +24,9 @@ const ICONS = {
   workflow: '<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>',
   "folder-plus": '<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  moon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
 };
 
 const SEVERITIES = ["critical", "high", "moderate", "low", "info"];
@@ -48,6 +51,7 @@ const state = {
   // A disabled button drops focus; this puts it back when the work ends.
   refocus: new Map(), // id -> data-action
   bulk: null, // "audit" | "refresh"
+  theme: "system",
 };
 
 // ---------- DOM helpers ----------
@@ -132,6 +136,7 @@ async function load() {
   state.projects = data.projects;
   state.monitored = data.monitored || [];
   state.home = data.home || "";
+  showTheme(data.theme || "system");
   renderAll();
   document.getElementById("list").removeAttribute("aria-busy");
 }
@@ -606,6 +611,29 @@ async function removeFolder(folder) {
   }
 }
 
+// ---------- Theme ----------
+
+function showTheme(theme) {
+  state.theme = theme;
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  for (const b of document.querySelectorAll("#theme button")) {
+    b.setAttribute("aria-pressed", String(b.dataset.themeChoice === theme));
+  }
+}
+
+async function setTheme(theme) {
+  const before = state.theme;
+  if (theme === before) return;
+  showTheme(theme);
+  try {
+    await api("/api/prefs", "POST", { theme });
+  } catch (err) {
+    showTheme(before);
+    announce(`Could not save the theme: ${err.message}`);
+  }
+}
+
 function setView(view) {
   state.view = view;
   for (const b of document.querySelectorAll("#view button")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
@@ -628,6 +656,8 @@ document.getElementById("add-form").addEventListener("keydown", (e) => {
   if (e.key === "Escape") setAddOpen(false);
 });
 document.getElementById("refresh-all").addEventListener("click", () => bulk("refresh"));
+for (const b of document.querySelectorAll("#theme button")) b.addEventListener("click", () => setTheme(b.dataset.themeChoice));
+showTheme(document.documentElement.dataset.theme || "system");
 
 // Skeleton rows keep the layout still while the first status loads.
 document.getElementById("list").replaceChildren(

@@ -89,6 +89,7 @@ async function start(
     token: TOKEN,
     cachePath,
     monitoredPath,
+    prefsPath: null,
     // Real discovery, on temp folders: it is the part worth testing here.
     collect: { ...fakes(calls), discover: undefined },
   });
@@ -320,6 +321,7 @@ describe("monitored folders", () => {
       token: TOKEN,
       cachePath: null,
       monitoredPath: null,
+      prefsPath: null,
       collect: { status: fakes([]).status },
     });
     servers.push(s);
@@ -367,5 +369,51 @@ describe("monitored folders", () => {
       body: JSON.stringify({ path: "/" + "a".repeat(20_000) }),
     });
     assert.equal(res.status, 400);
+  });
+});
+
+describe("theme", () => {
+  async function startWithPrefs(prefsPath: string | null) {
+    const s = await startUiServer({
+      projects,
+      config: testConfig(),
+      token: TOKEN,
+      cachePath: null,
+      monitoredPath: null,
+      prefsPath,
+      collect: fakes([]),
+    });
+    servers.push(s);
+    return s;
+  }
+
+  const setTheme = (s: UiServer, theme: unknown) =>
+    request(s, "/api/prefs", { method: "POST", token: TOKEN, body: JSON.stringify({ theme }) });
+
+  it("follows the system until a theme is chosen", async () => {
+    const s = await startWithPrefs(null);
+    assert.doesNotMatch((await request(s, "/")).body, /<html[^>]*data-theme/);
+    const state = JSON.parse((await request(s, "/api/state", { token: TOKEN })).body) as { theme: string };
+    assert.equal(state.theme, "system");
+  });
+
+  it("puts the chosen theme in the page and keeps it for the next session", async () => {
+    const prefsPath = path.join(tempDir(), "prefs.json");
+    const first = await startWithPrefs(prefsPath);
+    assert.equal((await setTheme(first, "light")).status, 200);
+    assert.match((await request(first, "/")).body, /<html lang="en" data-theme="light">/);
+
+    const second = await startWithPrefs(prefsPath);
+    assert.match((await request(second, "/")).body, /data-theme="light"/);
+    await setTheme(second, "system");
+    assert.doesNotMatch((await request(second, "/")).body, /<html[^>]*data-theme/);
+  });
+
+  it("refuses a theme it does not know, and needs the token", async () => {
+    const s = await startWithPrefs(null);
+    assert.equal((await setTheme(s, "sepia")).status, 400);
+    assert.equal((await setTheme(s, "<x>")).status, 400);
+    const noToken = await request(s, "/api/prefs", { method: "POST", body: '{"theme":"dark"}' });
+    assert.equal(noToken.status, 403);
   });
 });
