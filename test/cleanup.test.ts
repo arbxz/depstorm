@@ -4,7 +4,9 @@ import {
   clearPending,
   pendingCount,
   registerCleanup,
+  cleanupBudgetMs,
   runPendingCleanups,
+  signalsToHandle,
   unregisterCleanup,
 } from "../src/cleanup.js";
 import { silenceLogs } from "./helpers/repo.js";
@@ -97,5 +99,25 @@ describe("cleanup registry", () => {
     await runPendingCleanups();
 
     assert.equal(calls, 1);
+  });
+});
+
+describe("signalsToHandle", () => {
+  // 2026-12-10: Windows never sends SIGTERM, and closing the console window
+  // sends SIGHUP. Only SIGINT reached the cleanup there, so a closed window
+  // left the stash, the fix branch and the backups behind.
+  it("adds the console-close and Ctrl+Break signals on Windows", () => {
+    assert.deepEqual(signalsToHandle("win32"), ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]);
+  });
+
+  it("leaves SIGHUP alone elsewhere, so nohup still protects a scheduled run", () => {
+    assert.deepEqual(signalsToHandle("linux"), ["SIGINT", "SIGTERM"]);
+    assert.deepEqual(signalsToHandle("darwin"), ["SIGINT", "SIGTERM"]);
+  });
+
+  it("fits the cleanup inside the ~10 s Windows allows after the window closes", () => {
+    assert.ok(cleanupBudgetMs("SIGHUP", "win32") < 10_000);
+    assert.equal(cleanupBudgetMs("SIGINT", "win32"), 15_000);
+    assert.equal(cleanupBudgetMs("SIGHUP", "linux"), 15_000);
   });
 });

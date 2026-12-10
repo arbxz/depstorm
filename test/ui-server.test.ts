@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
-import { allowedHost, startUiServer, UI_DIR, type Collectors, type UiServer } from "../src/ui-server.js";
+import { allowedHost, defaultCachePath, startUiServer, UI_DIR, type Collectors, type UiServer } from "../src/ui-server.js";
 import { projectId, type ProjectStatus } from "../src/status.js";
 import type { AuditResult, ProjectInfo } from "../src/types.js";
 import {
@@ -132,6 +132,19 @@ function request(
     req.end(body);
   });
 }
+
+describe("defaultCachePath", () => {
+  // 2026-12-10: on Windows the cache went to %USERPROFILE%\\.cache, a Unix
+  // convention, rather than the local app-data folder.
+  it("uses LOCALAPPDATA on Windows and XDG_CACHE_HOME or ~/.cache elsewhere", () => {
+    assert.equal(
+      defaultCachePath("win32", { LOCALAPPDATA: "C:\\Users\\a\\AppData\\Local" }, "C:\\Users\\a"),
+      path.join("C:\\Users\\a\\AppData\\Local", "depstorm", "ui.json"),
+    );
+    assert.equal(defaultCachePath("linux", { XDG_CACHE_HOME: "/x" }, "/home/a"), path.join("/x", "depstorm", "ui.json"));
+    assert.equal(defaultCachePath("darwin", {}, "/Users/a"), path.join("/Users/a", ".cache", "depstorm", "ui.json"));
+  });
+});
 
 describe("allowedHost", () => {
   it("accepts loopback names on the server's port only", () => {

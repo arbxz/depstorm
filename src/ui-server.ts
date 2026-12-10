@@ -49,9 +49,15 @@ const TYPES: Record<string, string> = {
   ".png": "image/png",
 };
 
-export function defaultCachePath(): string {
+/** Where the dashboard keeps audit results between runs, per platform. */
+export function defaultCachePath(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = os.homedir(),
+): string {
   const base =
-    process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache");
+    env.XDG_CACHE_HOME ||
+    (platform === "win32" && env.LOCALAPPDATA ? env.LOCALAPPDATA : path.join(home, ".cache"));
   return path.join(base, "depstorm", "ui.json");
 }
 

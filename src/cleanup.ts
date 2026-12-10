@@ -10,7 +10,8 @@ import consola from "consola";
  * repository on a fix branch with a stash outstanding and depstorm's own
  * artifacts on disk, and said nothing about how to get back.
  *
- * Handlers registered here run on SIGINT/SIGTERM before the process exits.
+ * Handlers registered here run on SIGINT/SIGTERM (and, on Windows, when the
+ * console window closes or Ctrl+Break is pressed) before the process exits.
  */
 
 export interface PendingCleanup {
@@ -89,10 +90,36 @@ export async function runPendingCleanups(
   return [...unfinished].map((entry) => entry.describe());
 }
 
+/**
+ * The signals that stop a run, per platform.
+ *
+ * Windows never sends SIGTERM; closing the console sends SIGHUP and Ctrl+Break
+ * sends SIGBREAK. Elsewhere SIGHUP is left alone: listening for it removes
+ * its default, and a run started under nohup would then die with the
+ * terminal it was meant to outlive.
+ */
+export function signalsToHandle(platform: NodeJS.Platform = process.platform): NodeJS.Signals[] {
+  return platform === "win32"
+    ? ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]
+    : ["SIGINT", "SIGTERM"];
+}
+
+/**
+ * How long cleanup may take after a signal. Windows ends the process about
+ * ten seconds after its console window closes, whatever it is doing, so that
+ * case gets a budget that finishes first.
+ */
+export function cleanupBudgetMs(
+  signal: NodeJS.Signals,
+  platform: NodeJS.Platform = process.platform,
+): number {
+  return signal === "SIGHUP" && platform === "win32" ? 8_000 : CLEANUP_BUDGET_MS;
+}
+
 let installed = false;
 
 /**
- * Wire SIGINT/SIGTERM to the cleanup registry.
+ * Wire the signals that stop a run to the cleanup registry.
  *
  * A second signal exits immediately: someone pressing Ctrl+C twice wants out
  * now, and holding them hostage to a cleanup they are actively cancelling
@@ -121,7 +148,7 @@ export function installSignalHandlers(): void {
         `\n${signal} received — restoring ${outstanding} project(s) before exiting. Press Ctrl+C again to skip.`,
       );
 
-      const unfinished = await runPendingCleanups();
+      const unfinished = await runPendingCleanups(cleanupBudgetMs(signal));
 
       if (unfinished.length > 0) {
         consola.error(
@@ -137,6 +164,5 @@ export function installSignalHandlers(): void {
     })();
   };
 
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
+  for (const signal of signalsToHandle()) process.on(signal, onSignal);
 }
