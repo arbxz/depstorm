@@ -1,0 +1,7 @@
+# One line ending everywhere. depstorm is edited on Windows and macOS; without
+# this, autocrlf left src/git.ts committed with CRLF.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary

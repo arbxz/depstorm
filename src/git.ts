@@ -411,7 +411,7 @@ export async function trackedPaths(
 
   try {
     const out = await getGit(project).raw(["ls-files", "-z", "--", ...paths]);
-    return new Set(out.split(" ").filter(Boolean));
+    return new Set(out.split("\0").filter(Boolean));
   } catch (err) {
     consola.debug(
       `${project.name}: Could not list tracked files: ${redactGitError(err)}`,
