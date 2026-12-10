@@ -4,6 +4,8 @@ import {
   backupProjectFiles,
   canAttemptFix,
   cleanupBackups,
+  keepWorkspaceComments,
+  patchCommand,
   listTouchedFiles,
 } from "../src/fix.js";
 import {
@@ -183,8 +185,59 @@ describe("listTouchedFiles", () => {
     assert.deepEqual(touched.sort(), ["package.json", "pnpm-lock.yaml"]);
   });
 
+  // pnpm 10.10, 2026-12-10: `pnpm audit --fix` writes its overrides to
+  // pnpm-workspace.yaml, so the file has to be backed up, reverted and
+  // committed with the lockfile it was resolved against.
+  it("includes pnpm-workspace.yaml, where pnpm 10 writes the fix's overrides", async () => {
+    const dir = tempDir();
+    writeFile(dir, "package.json", "{}\n");
+    writeFile(dir, "pnpm-workspace.yaml", "packages: []\n");
+    assert.deepEqual((await listTouchedFiles(dir)).sort(), ["package.json", "pnpm-workspace.yaml"]);
+  });
+
   it("returns an empty list for a directory with none of them", async () => {
     assert.deepEqual(await listTouchedFiles(tempDir()), []);
+  });
+});
+
+describe("patchCommand", () => {
+  // 2026-12-10: depstorm reinstalls with --ignore-scripts, which also skips
+  // the project's own postinstall. A project patching a dependency with
+  // patch-package was left with an unpatched node_modules after every fix,
+  // and the build check ran against the unpatched code.
+  it("re-runs patch-package when the project's own scripts use it", () => {
+    const scripts = { postinstall: "patch-package && husky" };
+    assert.deepEqual(patchCommand("npm", scripts), ["exec", "--", "patch-package"]);
+    assert.deepEqual(patchCommand("pnpm", { prepare: "patch-package" }), ["exec", "patch-package"]);
+  });
+
+  it("does nothing for projects without it", () => {
+    assert.equal(patchCommand("npm", { postinstall: "husky" }), null);
+    assert.equal(patchCommand("npm", { build: "patch-package" }), null);
+    assert.equal(patchCommand("npm", undefined), null);
+  });
+});
+
+describe("keepWorkspaceComments", () => {
+  // pnpm 10.10, 2026-12-10: `pnpm audit --fix` rewrote pnpm-workspace.yaml
+  // without its comments and blank lines.
+  it("restores what pnpm stripped and keeps the override it added", async () => {
+    const dir = tempDir();
+    const before = "# layout\npackages:\n  - packages/*\n\n# hand-written\nonlyBuiltDependencies:\n  - esbuild\n";
+    writeFile(dir, "pnpm-workspace.yaml", "packages:\n  - packages/*\nonlyBuiltDependencies:\n  - esbuild\noverrides:\n  minimist@>=1.0.0 <1.2.6: '>=1.2.6'\n");
+
+    await keepWorkspaceComments(dir, before);
+
+    const kept = readFile(dir, "pnpm-workspace.yaml");
+    assert.ok(kept.startsWith(before), kept);
+    assert.match(kept, /overrides:\n {2}minimist@>=1\.0\.0 <1\.2\.6: ">=1\.2\.6"\n$/);
+  });
+
+  it("leaves a file the fix created alone", async () => {
+    const dir = tempDir();
+    writeFile(dir, "pnpm-workspace.yaml", "overrides:\n  a: '>=1'\n");
+    await keepWorkspaceComments(dir, null);
+    assert.equal(readFile(dir, "pnpm-workspace.yaml"), "overrides:\n  a: '>=1'\n");
   });
 });
 

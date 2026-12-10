@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { simpleGit } from "simple-git";
 import { redactGitError } from "./git.js";
-import { detectIndent } from "./overrides.js";
+import { detectIndent, parseJson } from "./override-store.js";
 import { compareVersions, parseRelease } from "./settle.js";
 import { BACKUP_SUFFIX, type ProjectInfo } from "./types.js";
 
@@ -65,7 +65,7 @@ export function setJsonVersion(raw: string, next: string): string {
 
 export function readJsonVersion(raw: string): string | null {
   try {
-    const parsed = JSON.parse(raw) as { version?: unknown };
+    const parsed = parseJson(raw) as { version?: unknown };
     return typeof parsed.version === "string" ? parsed.version : null;
   } catch {
     return null;

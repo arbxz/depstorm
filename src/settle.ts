@@ -1,6 +1,4 @@
 import consola from "consola";
-import fs from "node:fs/promises";
-import path from "node:path";
 import {
   ageInDays,
   describeAge,
@@ -8,7 +6,8 @@ import {
   parseLockedVersions,
   type FreshPackage,
 } from "./cooldown.js";
-import { detectIndent, majorCeiling } from "./overrides.js";
+import { majorCeiling } from "./overrides.js";
+import { locateOverrides } from "./override-store.js";
 import type { DepstormConfig, ProjectInfo } from "./types.js";
 
 /**
@@ -128,34 +127,6 @@ export function pinKey(
   return `${name}@>=${floor} <${ceiling}`;
 }
 
-/** The override block a temporary pin goes into, created when absent. */
-function overrideBlock(
-  pkg: Record<string, unknown>,
-  project: ProjectInfo,
-): Record<string, unknown> | null {
-  const ensureObject = (
-    container: Record<string, unknown>,
-    key: string,
-  ): Record<string, unknown> | null => {
-    const value = container[key];
-    if (value === undefined) {
-      const created: Record<string, unknown> = {};
-      container[key] = created;
-      return created;
-    }
-    return value !== null && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : null;
-  };
-
-  if (project.packageManager === "pnpm") {
-    const pnpm = ensureObject(pkg, "pnpm");
-    return pnpm ? ensureObject(pnpm, "overrides") : null;
-  }
-  if (project.packageManager === "npm") return ensureObject(pkg, "overrides");
-  return null;
-}
-
 export interface SettleOptions {
   config: DepstormConfig;
   /** The lockfile as the fix left it, before any settling */
@@ -180,19 +151,10 @@ export async function settleOnOlderReleases(
 ): Promise<string[] | null> {
   const minAgeDays = options.config.minReleaseAgeDays ?? 0;
   const now = options.now ?? Date.now();
-  const manifest = path.join(project.path, "package.json");
-
-  let raw: string;
-  let pkg: Record<string, unknown>;
-  try {
-    raw = await fs.readFile(manifest, "utf-8");
-    pkg = JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-
-  const block = overrideBlock(pkg, project);
-  if (!block) return null;
+  // package.json, or pnpm-workspace.yaml where pnpm 10 keeps overrides
+  const location = await locateOverrides(project, { create: true });
+  if (!location) return null;
+  const block: Record<string, unknown> = { ...(location.overrides ?? {}) };
 
   const locked = parseLockedVersions(options.lockAfterFix, project.packageManager);
   const swaps: {
@@ -225,12 +187,7 @@ export async function settleOnOlderReleases(
   if (swaps.length === 0) return null;
 
   for (const swap of swaps) block[swap.key] = swap.to;
-
-  const trailingNewline = raw.endsWith("\n") ? "\n" : "";
-  await fs.writeFile(
-    manifest,
-    JSON.stringify(pkg, null, detectIndent(raw)) + trailingNewline,
-  );
+  await location.write(block);
 
   const described = swaps.map(
     (s) => `${s.name} ${s.from} -> ${s.to} (${describeAge(s.ageDays)})`,
@@ -242,7 +199,7 @@ export async function settleOnOlderReleases(
   const pinned = await options.install();
   // The pin has done its job once the lockfile holds the older version; the
   // manifest goes back to exactly what the fix wrote.
-  await fs.writeFile(manifest, raw);
+  await location.restore();
   if (!pinned || !(await options.install())) {
     consola.warn(
       `${project.name}: Could not install the settled releases — holding the fix instead`,

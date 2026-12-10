@@ -40,7 +40,8 @@
     "execa": "^10.0.1",
     "node-cron": "^4.6.0",
     "semver": "^7.8.5",
-    "simple-git": "^4.0.2"
+    "simple-git": "^4.0.2",
+    "yaml": "^2.9.1"
   },
   "optionalDependencies": {
     "eslint": "^10.12.0",

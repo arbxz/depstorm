@@ -4,6 +4,7 @@ import path from "node:path";
 import consola from "consola";
 import { runAudit } from "./audit.js";
 import { boundProjectOverrides, readProjectOverrides } from "./overrides.js";
+import { keepYamlComments, parseJson, PNPM_WORKSPACE } from "./override-store.js";
 import {
   checkReleaseCooldown,
   describeAge,
@@ -36,6 +37,8 @@ export const FIX_TOUCHED_FILES = [
   "npm-shrinkwrap.json",
   "pnpm-lock.yaml",
   "yarn.lock",
+  // pnpm 10 writes the fix's overrides here, creating the file if needed
+  PNPM_WORKSPACE,
 ] as const;
 
 export interface FileBackup {
@@ -166,6 +169,28 @@ async function sameContents(a: string, b: string): Promise<boolean> {
   }
 }
 
+/**
+ * Put back the comments and blank lines a fix stripped from
+ * pnpm-workspace.yaml, keeping the data it wrote. pnpm 10 rewrites the whole
+ * file when it adds an override; `before` is the file's text beforehand, null
+ * when it did not exist (then there was nothing to lose).
+ */
+export async function keepWorkspaceComments(
+  projectPath: string,
+  before: string | null,
+): Promise<void> {
+  if (before === null) return;
+  const file = path.join(projectPath, PNPM_WORKSPACE);
+  let after: string;
+  try {
+    after = await fs.readFile(file, "utf-8");
+  } catch {
+    return;
+  }
+  const kept = keepYamlComments(before, after);
+  if (kept !== after) await fs.writeFile(file, kept);
+}
+
 export async function cleanupBackups(backups: FileBackup[]): Promise<void> {
   await Promise.all(
     backups.map(({ backup }) => fs.unlink(backup).catch(() => {})),
@@ -224,6 +249,43 @@ export function canAttemptFix(
   return { ok: true };
 }
 
+/** The project's own scripts that npm, pnpm and yarn run on install. */
+const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall", "prepare"];
+
+/**
+ * How to re-apply a project's patch-package patches, or null when it has none.
+ *
+ * Installing with --ignore-scripts skips the project's own postinstall too,
+ * which is where patch-package runs. pnpm's and yarn's own patch support
+ * needs no script and is applied regardless.
+ */
+export function patchCommand(
+  packageManager: ProjectInfo["packageManager"],
+  scripts: Record<string, unknown> | undefined,
+): string[] | null {
+  const uses = INSTALL_SCRIPTS.some((name) => {
+    const script = scripts?.[name];
+    return typeof script === "string" && /\bpatch-package\b/.test(script);
+  });
+  if (!uses) return null;
+  if (packageManager === "pnpm") return ["exec", "patch-package"];
+  if (packageManager === "yarn") return ["run", "patch-package"];
+  return ["exec", "--", "patch-package"];
+}
+
+async function readScripts(projectPath: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const pkg = parseJson(await fs.readFile(path.join(projectPath, "package.json"), "utf-8")) as {
+      scripts?: unknown;
+    };
+    return pkg.scripts !== null && typeof pkg.scripts === "object"
+      ? (pkg.scripts as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface InstallResult {
   ok: boolean;
   /** Why the install failed, when ok === false */
@@ -255,7 +317,9 @@ export async function runInstall(
     timeout: timeoutMs(config, "install"),
   });
 
-  if (result.exitCode === 0) return { ok: true };
+  if (result.exitCode === 0) {
+    return config.allowInstallScripts ? { ok: true } : reapplyPatches(project, config);
+  }
 
   const message =
     (result.stderr ?? "").trim().slice(-500) ||
@@ -264,6 +328,35 @@ export async function runInstall(
     `${project.packageManager} install exited with ${String(result.exitCode)}`;
 
   return { ok: false, message };
+}
+
+/**
+ * Put a project's patch-package patches back after an install that skipped
+ * its scripts. A failure counts as a failed install: node_modules would hold
+ * code the project has deliberately changed, unchanged.
+ */
+async function reapplyPatches(
+  project: ProjectInfo,
+  config: DepstormConfig,
+): Promise<InstallResult> {
+  const args = patchCommand(project.packageManager, await readScripts(project.path));
+  if (!args) return { ok: true };
+
+  const result = await execa(project.packageManager, args, {
+    cwd: project.path,
+    reject: false,
+    timeout: timeoutMs(config, "install"),
+  });
+  if (result.exitCode === 0) {
+    consola.debug(`${project.name}: Re-applied patch-package patches`);
+    return { ok: true };
+  }
+  const detail =
+    (result.stderr ?? "").trim().slice(-500) || (result.stdout ?? "").trim().slice(-500);
+  return {
+    ok: false,
+    message: `patch-package could not re-apply the project's patches${detail ? `: ${detail}` : ""}`,
+  };
 }
 
 function skipped(reason: string, auditResult: AuditResult): FixResult {
@@ -309,6 +402,11 @@ export async function applyFix(
     // The override block as it was, so bounding can tell the fix's own
     // entries from the ones the user chose.
     const overridesBefore = await readProjectOverrides(project);
+    const workspace = path.join(project.path, PNPM_WORKSPACE);
+    const workspaceBefore =
+      project.packageManager === "pnpm" && (await exists(workspace))
+        ? await fs.readFile(workspace, "utf-8")
+        : null;
 
     const result = await execa(project.packageManager, fixArgs, {
       cwd: project.path,
@@ -321,6 +419,8 @@ export async function applyFix(
         `${project.name} fix warnings: ${result.stderr.slice(0, 500)}`,
       );
     }
+
+    await keepWorkspaceComments(project.path, workspaceBefore);
 
     // `audit fix` writes each remedy as an open-ended minimum, which lets the
     // resolver satisfy an advisory by jumping a major. Bound them before the

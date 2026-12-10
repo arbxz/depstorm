@@ -10,6 +10,7 @@ import {
   majorCeiling,
   overridePackageName,
   readOverrides,
+  readProjectOverrides,
   readSelector,
 } from "../src/overrides.js";
 import {
@@ -17,6 +18,7 @@ import {
   readFile,
   silenceLogs,
   tempDir,
+  writeFile,
   writeJson,
 } from "./helpers/repo.js";
 
@@ -312,5 +314,52 @@ describe("boundProjectOverrides", () => {
     assert.deepEqual(JSON.parse(readFile(dir, "package.json")).pnpm.overrides, {
       "tar@<8.0.0": ">=8.0.0 <9.0.0",
     });
+  });
+});
+
+describe("overrides in pnpm-workspace.yaml (pnpm 10)", () => {
+  // pnpm 10.10, 2026-12-10: with no pnpm.overrides in package.json, `pnpm
+  // audit --fix` put its open-ended remedy in pnpm-workspace.yaml, where
+  // depstorm neither saw nor bounded it.
+  const workspace = `# layout\npackages:\n  - packages/*\n\noverrides:\n  # chosen by hand\n  semver: ^7.5.2\n  minimist@>=1.0.0 <1.2.6: '>=1.2.6'\n`;
+
+  it("reads the block the fix wrote there", async () => {
+    const dir = tempDir();
+    writeJson(dir, "package.json", { name: "app" });
+    writeFile(dir, "pnpm-workspace.yaml", workspace);
+    assert.deepEqual(await readProjectOverrides(projectInfo(dir, { packageManager: "pnpm" })), {
+      semver: "^7.5.2",
+      "minimist@>=1.0.0 <1.2.6": ">=1.2.6",
+    });
+  });
+
+  it("bounds the fix's entries in place and keeps the file's comments", async () => {
+    const dir = tempDir();
+    writeJson(dir, "package.json", { name: "app" });
+    writeFile(dir, "pnpm-workspace.yaml", workspace);
+
+    const result = await boundProjectOverrides(projectInfo(dir, { packageManager: "pnpm" }), {
+      semver: "^7.5.2",
+    });
+
+    assert.deepEqual(result.changed, ['minimist@>=1.0.0 <1.2.6: ">=1.2.6" -> ">=1.2.6 <2.0.0"']);
+    const written = readFile(dir, "pnpm-workspace.yaml");
+    assert.match(written, /^# layout\npackages:\n {2}- packages\/\*\n\noverrides:\n {2}# chosen by hand\n {2}semver: \^7\.5\.2\n/);
+    // The edited value keeps the quote style pnpm gave it.
+    assert.match(written, /minimist@>=1\.0\.0 <1\.2\.6: '>=1\.2\.6 <2\.0\.0'\n$/);
+    assert.deepEqual(JSON.parse(readFile(dir, "package.json")), { name: "app" });
+  });
+});
+
+describe("manifests written on Windows", () => {
+  it("bounds a CRLF manifest with a BOM and keeps both", async () => {
+    const dir = tempDir();
+    const raw = '\uFEFF{\r\n  "name": "app",\r\n  "overrides": {\r\n    "minimist@<1.2.6": ">=1.2.6"\r\n  }\r\n}\r\n';
+    writeFile(dir, "package.json", raw);
+
+    const result = await boundProjectOverrides(projectInfo(dir));
+
+    assert.equal(result.changed.length, 1);
+    assert.equal(readFile(dir, "package.json"), raw.replace('">=1.2.6"', '">=1.2.6 <2.0.0"'));
   });
 });

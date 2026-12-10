@@ -1,7 +1,8 @@
 import consola from "consola";
-import fs from "node:fs/promises";
-import path from "node:path";
+import { locateOverrides } from "./override-store.js";
 import type { ProjectInfo } from "./types.js";
+
+export { detectIndent } from "./override-store.js";
 
 /**
  * Health check for the override block a package manager writes when it fixes
@@ -78,22 +79,9 @@ export function readOverrides(
 export async function reportOverrideDrift(
   project: ProjectInfo,
 ): Promise<OverrideDuplicate[]> {
-  let pkg: Record<string, unknown>;
-  try {
-    const raw = await fs.readFile(
-      path.join(project.path, "package.json"),
-      "utf-8",
-    );
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return [];
-    }
-    pkg = parsed as Record<string, unknown>;
-  } catch {
-    return [];
-  }
-
-  const duplicates = findDuplicateOverrides(readOverrides(pkg));
+  const duplicates = findDuplicateOverrides(
+    (await locateOverrides(project))?.overrides,
+  );
   if (duplicates.length === 0) return duplicates;
 
   consola.warn(
@@ -322,60 +310,12 @@ export function boundOverrides(
   return { bounded, changed, needsMajor };
 }
 
-/** Where a manifest keeps its override block, in the order readOverrides looks. */
-type OverrideSlot = { container: Record<string, unknown>; key: string };
-
-function findOverrideSlot(
-  pkg: Record<string, unknown>,
-): OverrideSlot | null {
-  const pnpm = pkg.pnpm as Record<string, unknown> | undefined;
-  const candidates: OverrideSlot[] = [
-    ...(pnpm && typeof pnpm === "object" && !Array.isArray(pnpm)
-      ? [{ container: pnpm, key: "overrides" }]
-      : []),
-    { container: pkg, key: "overrides" },
-    { container: pkg, key: "resolutions" },
-  ];
-
-  for (const slot of candidates) {
-    const value = slot.container[slot.key];
-    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-      return slot;
-    }
-  }
-  return null;
-}
-
-/**
- * The manifest's own indentation, so rewriting it does not reformat the file.
- *
- * A whole-file reindent turns a two-line security fix into a diff nobody can
- * review, and in a repository using tabs it fights the formatter on every
- * subsequent commit.
- */
-export function detectIndent(raw: string): string | number {
-  const m = /\n([ \t]+)"/.exec(raw);
-  if (!m) return 2;
-  const indent = m[1];
-  return indent.startsWith("\t") ? "\t" : indent.length;
-}
-
 /** A copy of a project's override block, or undefined when it has none. */
 export async function readProjectOverrides(
   project: ProjectInfo,
 ): Promise<Record<string, unknown> | undefined> {
-  try {
-    const parsed: unknown = JSON.parse(
-      await fs.readFile(path.join(project.path, "package.json"), "utf-8"),
-    );
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return undefined;
-    }
-    const overrides = readOverrides(parsed as Record<string, unknown>);
-    return overrides ? { ...overrides } : undefined;
-  } catch {
-    return undefined;
-  }
+  const overrides = (await locateOverrides(project))?.overrides;
+  return overrides ? { ...overrides } : undefined;
 }
 
 /**
@@ -397,43 +337,17 @@ export async function boundProjectOverrides(
   before?: Record<string, unknown>,
 ): Promise<{ changed: string[]; needsMajor: string[] }> {
   const none = { changed: [], needsMajor: [] };
-  const manifest = path.join(project.path, "package.json");
+  // package.json, or pnpm-workspace.yaml where pnpm 10 keeps them
+  const location = await locateOverrides(project);
+  if (!location?.overrides) return none;
 
-  let raw: string;
-  try {
-    raw = await fs.readFile(manifest, "utf-8");
-  } catch {
-    return none;
-  }
-
-  let pkg: Record<string, unknown>;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return none;
-    }
-    pkg = parsed as Record<string, unknown>;
-  } catch {
-    return none;
-  }
-
-  const slot = findOverrideSlot(pkg);
-  if (!slot) return none;
-
-  const current = slot.container[slot.key] as Record<string, unknown>;
   const { bounded, changed, needsMajor } = boundOverrides(
-    current,
+    location.overrides,
     before ? (key, value) => before[key] !== value : undefined,
   );
   if (changed.length === 0 && needsMajor.length === 0) return none;
 
-  slot.container[slot.key] = bounded;
-
-  const trailingNewline = raw.endsWith("\n") ? "\n" : "";
-  await fs.writeFile(
-    manifest,
-    JSON.stringify(pkg, null, detectIndent(raw)) + trailingNewline,
-  );
+  await location.write(bounded);
 
   if (changed.length > 0) {
     consola.info(
