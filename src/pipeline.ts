@@ -14,6 +14,7 @@ import {
   applyFix,
   backupProjectFiles,
   canAttemptFix,
+  changedTouchedFiles,
   cleanupBackups,
   listTouchedFiles,
   restoreProjectFiles,
@@ -239,7 +240,14 @@ export async function repoRelativeTouched(
   project: ProjectInfo,
   gitRoot: string,
 ): Promise<string[]> {
-  const touched = await listTouchedFiles(project.path);
+  return toRepoRelative(project, gitRoot, await listTouchedFiles(project.path));
+}
+
+function toRepoRelative(
+  project: ProjectInfo,
+  gitRoot: string,
+  touched: string[],
+): string[] {
   return touched.map((file) =>
     path
       .relative(gitRoot, path.join(project.path, file))
@@ -601,6 +609,7 @@ async function processGroup(
       committed = await commitStep(
         repo,
         applied,
+        backupsByProject,
         config,
         fixBranch,
         group,
@@ -642,6 +651,7 @@ export function onlyFailsWhereBaselineDid(
 async function commitStep(
   repo: ProjectInfo,
   applied: ProjectReport[],
+  backupsByProject: Map<string, FileBackup[]>,
   config: DepstormConfig,
   fixBranch: string | undefined,
   group: RepoGroup,
@@ -649,7 +659,11 @@ async function commitStep(
 ): Promise<boolean> {
   const paths: string[] = [];
   for (const report of applied) {
-    paths.push(...(await repoRelativeTouched(report.project, repo.path)));
+    // Only what the fix changed: a lockfile that merely sits on disk, such
+    // as a stray package-lock.json in a pnpm project, is not part of it.
+    const backups = backupsByProject.get(report.project.path) ?? [];
+    const changed = await changedTouchedFiles(report.project.path, backups);
+    paths.push(...toRepoRelative(report.project, repo.path, changed));
   }
 
   const fixedCount = applied.reduce(

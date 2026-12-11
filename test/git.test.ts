@@ -10,6 +10,7 @@ import {
   hasBranch,
   mergeBranch,
   pullCurrentBranch,
+  pullSourceBranch,
   redactGitError,
   restoreStash,
   revertTouchedFiles,
@@ -235,6 +236,36 @@ describe("commitFixes", () => {
     await commitFixes(projectInfo(dir), LOCK_FILES, 1, false);
 
     assert.match(git(dir, "log", "-1", "--format=%s"), /unverified/);
+  });
+
+  // Code review, 2026-12-10, reproduced with plain git: a repository that
+  // ignores a lockfile still on disk made `git add` exit 1 after staging the
+  // rest. The commit was abandoned and the fix stayed staged, carried back
+  // onto the user's own branch.
+  it("commits past a touched file the repository ignores", async () => {
+    const dir = createRepo({
+      files: {
+        "package.json": '{"name":"fixture","version":"1.0.0"}\n',
+        "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+        ".gitignore": "package-lock.json\n",
+      },
+    });
+    writeFile(dir, "package-lock.json", '{"stray":true}\n');
+    writeFile(dir, "package.json", '{"name":"fixture","version":"1.0.1"}\n');
+
+    const committed = await commitFixes(
+      projectInfo(dir),
+      ["package.json", "package-lock.json"],
+      1,
+      true,
+    );
+
+    assert.equal(committed, true);
+    assert.deepEqual(
+      git(dir, "show", "--name-only", "--format=", "HEAD").split("\n").filter(Boolean),
+      ["package.json"],
+    );
+    assert.equal(git(dir, "status", "--porcelain"), "");
   });
 
   it("reports nothing to commit when the files are unchanged", async () => {
@@ -798,5 +829,41 @@ describe("pullCurrentBranch", () => {
     assert.equal(result.ok, false);
     assert.equal(git(clone, "rev-parse", "HEAD"), head);
     assert.equal(isDirty(clone), false);
+  });
+});
+
+describe("pullSourceBranch", () => {
+  // Code review, 2026-12-10: the source branch was pulled with a plain
+  // `git pull`, so a diverged branch got an unplanned merge, or stopped
+  // mid-merge with conflicts that were logged as a warning while the fix
+  // went ahead on the conflicted tree.
+  it("refuses a source branch that has diverged, and leaves it as it was", async () => {
+    const upstream = createRepo();
+    git(upstream, "branch", "develop");
+    const clone = tempDir();
+    git(clone, "clone", "-q", "-c", "core.autocrlf=false", upstream, ".");
+    git(clone, "config", "user.email", "test@depstorm.invalid");
+    git(clone, "config", "user.name", "depstorm tests");
+    git(clone, "config", "commit.gpgsign", "false");
+    git(clone, "config", "pull.rebase", "false");
+    git(clone, "checkout", "-q", "develop");
+    writeFile(clone, "src.js", "ours\n");
+    commitAll(clone, "Ours");
+    git(clone, "checkout", "-q", "main");
+    git(upstream, "checkout", "-q", "develop");
+    writeFile(upstream, "src.js", "theirs\n");
+    commitAll(upstream, "Theirs");
+    const head = git(clone, "rev-parse", "develop");
+
+    assert.equal(await pullSourceBranch(projectInfo(clone), "develop"), false);
+    assert.equal(git(clone, "rev-parse", "develop"), head);
+    assert.equal(isDirty(clone), false);
+  });
+
+  it("works from a local branch when there is no origin", async () => {
+    const dir = createRepo();
+    git(dir, "branch", "develop");
+    assert.equal(await pullSourceBranch(projectInfo(dir), "develop"), true);
+    assert.equal(currentBranch(dir), "develop");
   });
 });

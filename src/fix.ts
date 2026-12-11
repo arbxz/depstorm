@@ -66,6 +66,26 @@ export async function listTouchedFiles(projectPath: string): Promise<string[]> {
   return found;
 }
 
+/**
+ * The touched files a fix actually changed or created, relative to the
+ * project. A lockfile that sat on disk untouched (an untracked
+ * package-lock.json in a pnpm project) is not part of the fix.
+ */
+export async function changedTouchedFiles(
+  projectPath: string,
+  backups: FileBackup[],
+): Promise<string[]> {
+  const byOriginal = new Map(backups.map((b) => [path.resolve(b.original), b.backup]));
+  const changed: string[] = [];
+  for (const file of await listTouchedFiles(projectPath)) {
+    const backup = byOriginal.get(path.resolve(projectPath, file));
+    if (backup === undefined || !(await sameContents(path.join(projectPath, file), backup))) {
+      changed.push(file);
+    }
+  }
+  return changed;
+}
+
 /** The lockfile a given package manager resolves its tree into. */
 export function lockfileFor(packageManager: ProjectInfo["packageManager"]): string {
   if (packageManager === "pnpm") return "pnpm-lock.yaml";
@@ -136,7 +156,26 @@ export async function restoreProjectFiles(
     }
   }
 
+  // No backups means nothing was backed up, not that every file is new: a
+  // project always has package.json before a fix. Deleting here would remove
+  // the user's own manifest.
   if (backups.length === 0) return { ok: true };
+
+  // A touched file with no backup did not exist before the fix: the fix
+  // created it (pnpm 10 creates pnpm-workspace.yaml for its overrides), and
+  // restoring means removing it again.
+  const projectDir = path.resolve(project.path);
+  const backedUp = new Set(backups.map((b) => path.resolve(b.original)));
+  for (const file of await listTouchedFiles(projectDir)) {
+    const full = path.join(projectDir, file);
+    if (backedUp.has(full)) continue;
+    try {
+      await fs.rm(full, { force: true });
+      changed = true;
+    } catch (err) {
+      consola.error(`Failed to remove ${full}, which the fix created: ${err}`);
+    }
+  }
 
   if (!changed) {
     consola.debug(

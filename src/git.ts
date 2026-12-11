@@ -287,13 +287,22 @@ export async function pullSourceBranch(
       await git.checkout(branch);
     }
 
+    // A repository with no origin is local by design: its branch is the source.
+    if (!(await git.getRemotes()).some((r) => r.name === "origin")) {
+      return true;
+    }
+
+    // Only a fast-forward, as for the current branch: a plain pull could make
+    // a merge commit on the source branch, or stop mid-merge and leave the fix
+    // to be built on conflict markers.
     try {
-      await git.pull("origin", branch);
+      await git.pull("origin", branch, ["--ff-only"]);
       consola.success(`${project.name}: Pulled latest from ${branch}`);
     } catch (err) {
       consola.warn(
-        `${project.name}: Could not pull from origin/${branch}, continuing with local: ${redactGitError(err)}`,
+        `${project.name}: Could not fast-forward ${branch} from origin — it has diverged or is unreachable: ${redactGitError(err)}`,
       );
+      return false;
     }
     return true;
   } catch (err) {
@@ -379,7 +388,21 @@ export async function commitFixes(
   }
 
   try {
-    await git.add(paths);
+    // `git add` exits 1 on an ignored path after staging the rest, which left
+    // the fix staged but uncommitted. An ignored file is not the repository's
+    // to carry, so leave it out.
+    const ignored = new Set(await git.checkIgnore(paths));
+    const stage = paths.filter((p) => !ignored.has(p));
+    if (ignored.size > 0) {
+      consola.info(
+        `${project.name}: Not committing ${[...ignored].join(", ")} — the repository ignores it`,
+      );
+    }
+    if (stage.length === 0) {
+      consola.info(`${project.name}: Nothing to stage`);
+      return false;
+    }
+    await git.add(stage);
     const status = await git.status();
 
     if (status.staged.length === 0) {
