@@ -50,6 +50,13 @@ fn free_port() -> std::io::Result<u16> {
     Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
 }
 
+/// Whether nothing is listening on this loopback port yet. The start-up wait
+/// takes any accepted connection as depstorm being ready, so a port another
+/// server already holds would open that server in the window.
+fn port_is_free(port: u16) -> bool {
+    TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
 /// The PATH a terminal would have. Apps opened from the Finder or Dock get a
 /// bare PATH without nvm, Homebrew or pnpm, which would hide both Node and
 /// the package managers depstorm drives.
@@ -181,6 +188,15 @@ fn start(app: &AppHandle) -> Result<u16, (String, String)> {
     })?;
 
     let port = match settings.port {
+        Some(p) if !port_is_free(p) => {
+            return Err(fail(
+                "The dashboard port is in use",
+                format!(
+                    "Another program is already listening on port {p}, the \"port\" in {}.\nStop it, pick another port, or remove \"port\" to use a free one.",
+                    settings_file.display()
+                ),
+            ))
+        }
         Some(p) => p,
         None => free_port().map_err(|e| fail("No free port", e.to_string()))?,
     };
@@ -344,6 +360,18 @@ mod tests {
         assert!(!ok("https://github.com/arbxz/depstorm"));
         assert!(!ok("http://localhost.evil.example/"));
         assert!(!ok("file:///etc/passwd"));
+    }
+
+    // Code review, 2026-12-10: with "port" set and another server already on
+    // it, the window opened that server, since any accepted connection counted
+    // as depstorm being ready.
+    #[test]
+    fn a_port_someone_holds_is_not_free() {
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        assert!(!port_is_free(port));
+        drop(held);
+        assert!(port_is_free(port));
     }
 
     #[test]
