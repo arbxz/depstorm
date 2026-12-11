@@ -1,6 +1,6 @@
 {
   "name": "depstorm",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Periodically audit, fix, and verify npm/pnpm/yarn projects",
   "type": "module",
   "engines": {
