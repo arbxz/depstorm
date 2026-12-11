@@ -546,7 +546,9 @@ your project is. `--no-research` turns it off.
 **Reports contain sensitive material.** JSON and HTML reports include absolute
 paths, your project inventory, and build output that may echo environment
 values. They are written with owner-only permissions; keep `audit-reports/`
-out of version control.
+out of version control. A relative `reportPath` in a config file is read from
+that file's folder, so reports don't land in whichever repository you run
+depstorm from. `--report` is still read from the current folder.
 
 ## Development
 

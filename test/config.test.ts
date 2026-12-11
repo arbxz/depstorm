@@ -2,13 +2,14 @@ import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import {
+  loadConfig,
   mergeConfig,
   normaliseGitFlags,
   resolveReportBase,
   resolveRoots,
 } from "../src/config.js";
 import { DEFAULT_CONFIG, DEFAULT_TIMEOUTS, timeoutMs } from "../src/types.js";
-import { cleanupTempDirs, silenceLogs, testConfig } from "./helpers/repo.js";
+import { cleanupTempDirs, silenceLogs, tempDir, testConfig, writeJson } from "./helpers/repo.js";
 
 silenceLogs();
 after(cleanupTempDirs);
@@ -239,5 +240,28 @@ describe("timeoutMs", () => {
       timeoutMs({ timeouts: { build: 90 } }, "audit"),
       DEFAULT_TIMEOUTS.audit * 1000,
     );
+  });
+});
+
+describe("loadConfig — report path", () => {
+  // arbxz/depstorm, 2026-12-10: "./audit-reports/report" resolved against
+  // whatever folder depstorm ran from, so reports listing every project path
+  // and its open advisories were written into the repositories it ran in.
+  // Three of them were committed to depstorm's public history.
+  it("resolves a relative reportPath against the config file's folder", async () => {
+    const dir = tempDir();
+    writeJson(dir, "depstorm.json", { reportPath: "./audit-reports/report" });
+
+    const config = await loadConfig(path.join(dir, "depstorm.json"));
+
+    assert.equal(config.reportPath, path.join(dir, "audit-reports", "report"));
+  });
+
+  it("keeps an absolute reportPath as it is", async () => {
+    const dir = tempDir();
+    const absolute = path.join(tempDir(), "reports", "run");
+    writeJson(dir, "depstorm.json", { reportPath: absolute });
+
+    assert.equal((await loadConfig(path.join(dir, "depstorm.json"))).reportPath, absolute);
   });
 });

@@ -42,7 +42,14 @@ export async function loadConfig(configPath?: string): Promise<DepstormConfig> {
 
     if (result && !result.isEmpty) {
       consola.info(`Loaded config from ${result.filepath}`);
-      return mergeConfig(result.config, result.filepath);
+      const config = mergeConfig(result.config, result.filepath);
+      // Relative to the file that names it, not to wherever depstorm runs:
+      // reports list every project path and its advisories, and resolved
+      // against the cwd they landed inside the repository being fixed.
+      if (config.reportPath && !path.isAbsolute(config.reportPath)) {
+        config.reportPath = path.resolve(path.dirname(result.filepath), config.reportPath);
+      }
+      return config;
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
