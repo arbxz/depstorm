@@ -192,7 +192,7 @@ fn start(app: &AppHandle) -> Result<u16, (String, String)> {
             return Err(fail(
                 "The dashboard port is in use",
                 format!(
-                    "Another program is already listening on port {p}, the \"port\" in {}.\nStop it, pick another port, or remove \"port\" to use a free one.",
+                    "Another program is already listening on port {p}, set as \"port\" in {}.\nStop it, pick another port, or remove \"port\" to use a free one.",
                     settings_file.display()
                 ),
             ))
