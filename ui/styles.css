@@ -260,7 +260,10 @@ svg.i {
   border: 1px solid var(--panel-border);
   box-shadow: var(--panel-specular), var(--shadow);
 }
-.mono { font-family: var(--mono); font-size: 0.86em; }
+/* Until the first state arrives: the summary fills in above the list, and
+   showing it half-built moves the list down (a layout shift). */
+.scroll.loading > * { visibility: hidden; }
+.mono { font-family: var(--mono); font-size: max(12px, 0.86em); }
 .muted { color: var(--text-3); }
 .secondary { color: var(--text-2); }
 .num { font-variant-numeric: tabular-nums; }
@@ -433,6 +436,12 @@ svg.i {
 }
 .segmented button:hover { color: var(--text); }
 .segmented button[aria-pressed="true"] { border-color: var(--line-strong); color: var(--text); }
+/* The narrowest window (420px): the filter takes its own row and every tab
+   fits, rather than scrolling sideways behind a hidden scrollbar. */
+@media (max-width: 520px) {
+  .toolbar .segmented:not(.theme) { flex: 1 1 100%; }
+  .toolbar .segmented:not(.theme) button { flex: 1 1 auto; padding: 0 8px; }
+}
 
 /* ---------- Hero ---------- */
 .hero {

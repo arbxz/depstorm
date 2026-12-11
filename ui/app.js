@@ -138,6 +138,7 @@ async function load() {
   showTheme(data.theme || "system");
   renderAll();
   document.getElementById("list").removeAttribute("aria-busy");
+  document.getElementById("main").classList.remove("loading");
 }
 
 function replaceProject(next) {
@@ -279,9 +280,10 @@ function renderHero() {
     ...tiles.map(([view, n, label]) =>
       h(
         "button",
-        { class: "tile", type: "button", "aria-label": `${n} ${label}. Show them.`, onclick: () => setView(view) },
+        { class: "tile", type: "button", onclick: () => setView(view) },
         h("b", { class: "num" }, n),
-        h("span", {}, label),
+        h("span", {}, ` ${label}`),
+        h("span", { class: "sr-only" }, ". Show them."),
       ),
     ),
   );
@@ -670,4 +672,5 @@ load()
   .catch((err) => {
     document.getElementById("list").replaceChildren(h("div", { class: "empty" }, `Could not load status: ${err.message}`));
     document.getElementById("list").removeAttribute("aria-busy");
+    document.getElementById("main").classList.remove("loading");
   });
