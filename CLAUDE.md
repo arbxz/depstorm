@@ -56,3 +56,16 @@ When `apps/desktop` changes, `cargo test` in `apps/desktop/src-tauri` must
 pass too, and `pnpm desktop` must start and show the dashboard. A change to
 the CLI or `ui/` reaches the app through `pnpm run bundle`: check the bundled
 CLI still starts (`node apps/desktop/src-tauri/runtime/cli/index.mjs ui`).
+
+The pre-push hook in `.githooks/` runs these checks, and `pnpm install` turns
+it on. On a push that touches `apps/desktop`, it also runs the bundle and
+`cargo test`. On a push to `main`, it checks that the version went up. CI
+(`.github/workflows/ci.yml`) runs the same checks, plus Lighthouse on the
+dashboard (`pnpm run lighthouse`, budgets in `lighthouserc.json`).
+
+## Practices
+
+arbxz's standards apply here: load the `arbxz-practices` skill when a phase
+ends and before pushing to `main`. Every push to `main` raises the version in
+all five version files: `package.json`, `apps/desktop/package.json`,
+`tauri.conf.json`, `Cargo.toml` and the app's entry in `Cargo.lock`.

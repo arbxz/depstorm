@@ -13,3 +13,6 @@ audit-reports/
 
 # Local Claude Code settings: personal permissions and paths
 .claude/settings.local.json
+
+# Lighthouse CI results
+.lighthouseci/

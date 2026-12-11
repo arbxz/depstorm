@@ -1,0 +1,63 @@
+# CI (arbxz-practices): the pre-push checks on every push to main and every
+# PR, the version check on PRs into main, and Lighthouse on the dashboard.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.10.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run test
+      - run: pnpm run build
+      - name: Version went up
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: node scripts/check-version.mjs --base origin/main --head HEAD --file package.json --file apps/desktop/package.json
+      - name: Lighthouse on the dashboard
+        run: pnpm run lighthouse
+
+  # CLAUDE.md "Checks": when the desktop app changes, cargo test must pass and
+  # the bundled CLI must start. macOS has the WebView Tauri needs built in.
+  desktop:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Did the desktop app change?
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then base=origin/${{ github.base_ref }}; else base=${{ github.event.before }}; fi
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null || git diff --name-only "$base" HEAD | grep -qE '^(apps/desktop/|src/|ui/|scripts/bundle\.mjs)'; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@v4
+        if: steps.changed.outputs.run == 'yes'
+        with: { version: 10.10.0 }
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.run == 'yes'
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - if: steps.changed.outputs.run == 'yes'
+        run: pnpm install --frozen-lockfile
+      - if: steps.changed.outputs.run == 'yes'
+        run: pnpm run build && pnpm run bundle
+      - name: The bundled CLI starts
+        if: steps.changed.outputs.run == 'yes'
+        run: node apps/desktop/src-tauri/runtime/cli/index.mjs --version
+      - name: cargo test
+        if: steps.changed.outputs.run == 'yes'
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked

@@ -20,6 +20,8 @@
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "test:watch": "node --import tsx --test --watch \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.test.json",
+    "prepare": "node -e \"try{require('node:child_process').execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'})}catch{}\"",
+    "lighthouse": "lhci autorun",
     "prepublishOnly": "pnpm run typecheck && pnpm run test && pnpm run build",
     "bundle": "node scripts/bundle.mjs",
     "desktop": "pnpm --filter @depstorm/desktop dev",
@@ -49,6 +51,7 @@
     "eslint-plugin-sonarjs": "^4.2.2"
   },
   "devDependencies": {
+    "@lhci/cli": "^0.16.1",
     "@types/node": "^22.20.5",
     "@types/semver": "^7.8.0",
     "esbuild": "^0.28.2",

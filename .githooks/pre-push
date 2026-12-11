@@ -1,0 +1,50 @@
+#!/usr/bin/env sh
+# Pre-push checks (arbxz-practices). Installed by `pnpm install` through the
+# prepare script (git config core.hooksPath .githooks).
+# Runs typecheck, test and build. When the pushed commits touch the desktop
+# app, it also bundles the CLI and runs cargo test (CLAUDE.md, "Checks").
+# On a push to main it checks that the version went up.
+# Skip once with: git push --no-verify
+set -e
+
+has_script() { node -e "process.exit(require('./package.json').scripts?.['$1'] ? 0 : 1)" 2>/dev/null; }
+
+for s in typecheck check lint test build; do
+  if has_script "$s"; then
+    echo "pre-push: pnpm run $s"
+    pnpm run "$s"
+  fi
+done
+
+zero=0000000000000000000000000000000000000000
+desktop=no
+# git passes "<local ref> <local sha> <remote ref> <remote sha>" lines on stdin
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue # deleting a branch
+  base=$remote_sha
+  if [ "$base" = "$zero" ]; then
+    git fetch --quiet origin main || true
+    base=$(git merge-base origin/main "$local_sha" 2>/dev/null || echo "")
+  fi
+  if [ -z "$base" ] || git diff --name-only "$base" "$local_sha" | grep -q '^apps/desktop/'; then
+    desktop=yes
+  fi
+
+  case "$remote_ref" in
+    refs/heads/main)
+      echo "pre-push: checking the version went up for main"
+      git fetch --quiet origin main || true
+      node scripts/check-version.mjs --base origin/main --head "$local_sha" \
+        --file package.json --file apps/desktop/package.json
+      ;;
+  esac
+done
+
+if [ "$desktop" = yes ]; then
+  echo "pre-push: the desktop app changed, so pnpm run bundle and cargo test"
+  pnpm run bundle
+  node apps/desktop/src-tauri/runtime/cli/index.mjs --version
+  (cd apps/desktop/src-tauri && cargo test --locked)
+fi
+
+echo "pre-push: all checks passed"
