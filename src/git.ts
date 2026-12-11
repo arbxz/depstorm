@@ -25,6 +25,11 @@ export function redactGitError(value: unknown): string {
     .replace(/\b(glpat-)[A-Za-z0-9_-]{10,}/g, "$1***");
 }
 
+/** Whether the repository has an origin to pull from and push to. */
+export async function hasOriginRemote(git: SimpleGit): Promise<boolean> {
+  return (await git.getRemotes()).some((r) => r.name === "origin");
+}
+
 export interface StashHandle {
   /** Commit SHA of the stash depstorm created, so it pops its own and no other */
   sha: string;
@@ -288,7 +293,7 @@ export async function pullSourceBranch(
     }
 
     // A repository with no origin is local by design: its branch is the source.
-    if (!(await git.getRemotes()).some((r) => r.name === "origin")) {
+    if (!(await hasOriginRemote(git))) {
       return true;
     }
 
@@ -395,7 +400,7 @@ export async function commitFixes(
     const stage = paths.filter((p) => !ignored.has(p));
     if (ignored.size > 0) {
       consola.info(
-        `${project.name}: Not committing ${[...ignored].join(", ")} — the repository ignores it`,
+        `${project.name}: Not committing ${[...ignored].join(", ")} — ignored by this repository`,
       );
     }
     if (stage.length === 0) {
@@ -605,7 +610,7 @@ export async function mergeBranch(
     let pushed = true;
     // A repository with no origin is local by design; there is nothing to
     // push to, and treating that as a failed push stranded the fix branch.
-    const hasOrigin = (await git.getRemotes()).some((r) => r.name === "origin");
+    const hasOrigin = await hasOriginRemote(git);
     if (options.push && !hasOrigin) {
       consola.info(`${project.name}: No origin remote — the merge stays local`);
     } else if (options.push) {

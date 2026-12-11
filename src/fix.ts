@@ -46,6 +46,15 @@ export interface FileBackup {
   backup: string;
 }
 
+/**
+ * The backup taken of this file before the fix, if there was one. A touched
+ * file without one did not exist beforehand: the fix created it.
+ */
+export function backupOf(backups: FileBackup[], file: string): FileBackup | undefined {
+  const wanted = path.resolve(file);
+  return backups.find((b) => path.resolve(b.original) === wanted);
+}
+
 async function exists(filePath: string): Promise<boolean> {
   try {
     await fs.access(filePath);
@@ -75,11 +84,11 @@ export async function changedTouchedFiles(
   projectPath: string,
   backups: FileBackup[],
 ): Promise<string[]> {
-  const byOriginal = new Map(backups.map((b) => [path.resolve(b.original), b.backup]));
   const changed: string[] = [];
   for (const file of await listTouchedFiles(projectPath)) {
-    const backup = byOriginal.get(path.resolve(projectPath, file));
-    if (backup === undefined || !(await sameContents(path.join(projectPath, file), backup))) {
+    const full = path.join(projectPath, file);
+    const backup = backupOf(backups, full);
+    if (backup === undefined || !(await sameContents(full, backup.backup))) {
       changed.push(file);
     }
   }
@@ -164,11 +173,9 @@ export async function restoreProjectFiles(
   // A touched file with no backup did not exist before the fix: the fix
   // created it (pnpm 10 creates pnpm-workspace.yaml for its overrides), and
   // restoring means removing it again.
-  const projectDir = path.resolve(project.path);
-  const backedUp = new Set(backups.map((b) => path.resolve(b.original)));
-  for (const file of await listTouchedFiles(projectDir)) {
-    const full = path.join(projectDir, file);
-    if (backedUp.has(full)) continue;
+  for (const file of await listTouchedFiles(project.path)) {
+    const full = path.join(project.path, file);
+    if (backupOf(backups, full)) continue;
     try {
       await fs.rm(full, { force: true });
       changed = true;

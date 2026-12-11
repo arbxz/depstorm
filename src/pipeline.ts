@@ -12,6 +12,7 @@ import { runAudit } from "./audit.js";
 import { redetectPackageManager } from "./discover.js";
 import {
   applyFix,
+  backupOf,
   backupProjectFiles,
   canAttemptFix,
   changedTouchedFiles,
@@ -723,7 +724,7 @@ async function restoreUntracked(
 
   for (const rel of untracked) {
     const original = path.join(repo.path, ...rel.split("/"));
-    const backup = backups.find((b) => path.resolve(b.original) === path.resolve(original));
+    const backup = backupOf(backups, original);
 
     try {
       if (backup) {

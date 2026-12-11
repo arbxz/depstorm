@@ -3,7 +3,7 @@ import { execa } from "execa";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { simpleGit } from "simple-git";
-import { redactGitError } from "./git.js";
+import { hasOriginRemote, redactGitError } from "./git.js";
 import { detectIndent, parseJson } from "./override-store.js";
 import { compareVersions, parseRelease } from "./settle.js";
 import { BACKUP_SUFFIX, type ProjectInfo } from "./types.js";
@@ -264,7 +264,7 @@ export async function planRelease(
     return { skip: "the working tree has uncommitted changes" };
   }
 
-  if (!(await git.getRemotes()).some((r) => r.name === "origin")) {
+  if (!(await hasOriginRemote(git))) {
     return { skip: "no origin remote to release to" };
   }
 
