@@ -12,7 +12,7 @@ import { cleanupTempDirs, projectInfo, readFile, tempDir, writeFile } from "./he
 
 after(cleanupTempDirs);
 
-// pnpm 10.10, 2026-12-10: `pnpm audit --fix` on a project whose
+// Safety audit, 2026-12-10, replayed on a synthetic pnpm 10.10 project: `pnpm audit --fix` on a project whose
 // pnpm-workspace.yaml had comments and blank lines. pnpm wrote the override
 // and dropped everything else that was not data.
 const WORKSPACE_BEFORE = `# workspace layout — keep this comment

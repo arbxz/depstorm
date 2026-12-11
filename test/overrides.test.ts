@@ -318,7 +318,7 @@ describe("boundProjectOverrides", () => {
 });
 
 describe("overrides in pnpm-workspace.yaml (pnpm 10)", () => {
-  // pnpm 10.10, 2026-12-10: with no pnpm.overrides in package.json, `pnpm
+  // Safety audit, 2026-12-10, replayed on a synthetic pnpm 10.10 project: with no pnpm.overrides in package.json, `pnpm
   // audit --fix` put its open-ended remedy in pnpm-workspace.yaml, where
   // depstorm neither saw nor bounded it.
   const workspace = `# layout\npackages:\n  - packages/*\n\noverrides:\n  # chosen by hand\n  semver: ^7.5.2\n  minimist@>=1.0.0 <1.2.6: '>=1.2.6'\n`;

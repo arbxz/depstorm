@@ -134,7 +134,7 @@ function request(
 }
 
 describe("defaultCachePath", () => {
-  // 2026-12-10: on Windows the cache went to %USERPROFILE%\\.cache, a Unix
+  // Safety audit, 2026-12-10, from the Node docs (no Windows run yet): on Windows the cache went to %USERPROFILE%\\.cache, a Unix
   // convention, rather than the local app-data folder.
   it("uses LOCALAPPDATA on Windows and XDG_CACHE_HOME or ~/.cache elsewhere", () => {
     assert.equal(

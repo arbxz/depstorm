@@ -103,7 +103,7 @@ describe("cleanup registry", () => {
 });
 
 describe("signalsToHandle", () => {
-  // 2026-12-10: Windows never sends SIGTERM, and closing the console window
+  // Safety audit, 2026-12-10, from the Node docs (no Windows run yet): Windows never sends SIGTERM, and closing the console window
   // sends SIGHUP. Only SIGINT reached the cleanup there, so a closed window
   // left the stash, the fix branch and the backups behind.
   it("adds the console-close and Ctrl+Break signals on Windows", () => {
