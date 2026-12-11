@@ -1,6 +1,6 @@
 [package]
 name = "depstorm-desktop"
-version = "1.1.2"
+version = "1.2.0"
 description = "depstorm's dashboard in its own window"
 authors = ["arbxz"]
 edition = "2021"
