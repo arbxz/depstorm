@@ -10,3 +10,6 @@ audit-reports/
 # Guard against the legacy report-path bug that wrote reports to the repo root
 /.json
 /.html
+
+# Local Claude Code settings: personal permissions and paths
+.claude/settings.local.json
