@@ -20,6 +20,7 @@ A CLI tool that periodically audits, fixes, and verifies npm/pnpm/yarn projects 
 - **Cron Scheduling** — Run audits on a schedule, with overlapping runs prevented
 - **Reporting** — Console summary + JSON and HTML reports, with linked advisories and a suggested next command
 - **Dashboard** — `depstorm ui` opens a local, read-only page of every project's advisories, branch, unpushed work and CI
+- **MCP server** — `depstorm mcp` lets an assistant read the same status and run audits, without changing any project
 - **Dry Run** — See exactly what would happen without changing anything
 - **Interrupt-safe** — Ctrl+C unwinds the branch, stash and backups instead of abandoning them
 
@@ -159,12 +160,32 @@ Audit and CI results are kept in `~/.cache/depstorm/ui.json` (or
 `$XDG_CACHE_HOME/depstorm/ui.json`) so the next session starts with them;
 `--no-cache` keeps them in memory only.
 
-The page uses gnom's design tokens (light and dark follow the system) and is
-plain HTML, CSS and JavaScript in `ui/`: no build step and no dependencies.
+The page uses gnom's design tokens and is plain HTML, CSS and JavaScript in
+`ui/`: no build step and no dependencies. The switch in the title bar picks
+light, dark, or whatever the system uses; the choice is kept in
+`~/.config/depstorm/prefs.json`, so the desktop app remembers it too.
+
+**Assistant** shows how to connect Claude Code or Claude Desktop to this
+dashboard through `depstorm mcp`, with the command already filled in.
 
 The same dashboard also comes as a desktop app in
 [`apps/desktop`](apps/desktop/README.md) (Tauri): `pnpm desktop` runs it,
 `pnpm desktop:build` makes the installer.
+
+### `mcp`
+
+Serve what the dashboard shows to an assistant over MCP (stdio): Claude Code,
+Claude Desktop or any other MCP client.
+
+```bash
+claude mcp add depstorm -- node /path/to/depstorm/dist/index.js mcp --root ~/projects
+```
+
+It has the same projects, cache and added folders as `depstorm ui`, so an
+audit run from either one shows in both. The tools list projects, show one in
+full, refresh git and CI, run audits and add or remove watched folders. It
+can't fix, commit, push, merge or release; the assistant tells you which
+`depstorm` command to run instead. [docs/mcp.md](docs/mcp.md) lists the tools.
 
 ### `push` / `merge`
 
@@ -542,6 +563,13 @@ branch and opening a pull request.
 runs `npm view` and fetches changelogs from `raw.githubusercontent.com` and
 `api.github.com`. Package names and repository paths are sent; nothing from
 your project is. `--no-research` turns it off.
+
+**An assistant connected through `depstorm mcp` sees your project list.**
+That means paths, branch names, commit subjects and advisories. It can run
+audits (which run your package managers, as above) and `git fetch`, and edit
+the watched-folder list. It can't change a project. Text from projects and the
+registry reaches the model as data, and the server tells it so, but treat a
+connected assistant as able to read anything the dashboard shows.
 
 **Reports contain sensitive material.** JSON and HTML reports include absolute
 paths, your project inventory, and build output that may echo environment

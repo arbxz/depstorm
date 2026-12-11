@@ -661,3 +661,33 @@ svg.i {
   place-items: center;
 }
 .segmented.theme .i { width: 15px; height: 15px; }
+
+/* ---------- Assistant ---------- */
+.assist {
+  margin-bottom: 16px;
+  padding: 14px 16px 16px;
+  border-radius: var(--r-lg);
+  display: grid;
+  gap: 12px;
+}
+.assist[hidden] { display: none; }
+.assist-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.assist h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.assist > p { margin: 0; font-size: 13px; max-width: 70ch; }
+#assist-body { display: grid; gap: 14px; }
+.snippet { display: grid; gap: 6px; min-width: 0; }
+.snippet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.snippet h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.code {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-control);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.code:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }

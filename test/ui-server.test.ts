@@ -5,7 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import { allowedHost, defaultCachePath, startUiServer, UI_DIR, type Collectors, type UiServer } from "../src/ui-server.js";
 import { projectId, type ProjectStatus } from "../src/status.js";
-import type { AuditResult, ProjectInfo } from "../src/types.js";
+import { fakes, projects } from "./helpers/status-fakes.js";
 import {
   cleanupTempDirs,
   readFile,
@@ -19,59 +19,6 @@ silenceLogs();
 after(cleanupTempDirs);
 
 const TOKEN = "t0ken";
-
-const projects: ProjectInfo[] = [
-  { name: "alpha", path: "/p/alpha", packageManager: "pnpm", hasGit: true },
-  { name: "beta", path: "/p/beta", packageManager: "npm", hasGit: true },
-];
-
-function fakeStatus(p: ProjectInfo): ProjectStatus {
-  return {
-    id: projectId(p.path),
-    name: p.name,
-    path: p.path,
-    packageManager: p.packageManager,
-    version: "1.0.0",
-    gitRoot: p.path,
-    workspaceRoot: null,
-    git: {
-      branch: "main",
-      detached: false,
-      upstream: "origin/main",
-      ahead: 0,
-      behind: 0,
-      changed: 0,
-      untracked: 0,
-      stashes: 0,
-      lastTag: null,
-      lastCommit: null,
-      repo: "arbxz/alpha",
-      fetchedAt: null,
-    },
-  };
-}
-
-const highAudit: AuditResult = {
-  vulnerabilities: [],
-  totalCount: 2,
-  fixableCount: 2,
-  breakingFixCount: 0,
-  bySeverity: { info: 0, low: 0, moderate: 0, high: 2, critical: 0 },
-};
-
-function fakes(calls: string[]): Partial<Collectors> {
-  return {
-    status: async (p, opts) => {
-      calls.push(`status:${p.name}:${opts?.fetch ? "fetch" : "local"}`);
-      return fakeStatus(p);
-    },
-    audit: async (p) => {
-      calls.push(`audit:${p.name}`);
-      return highAudit;
-    },
-    ci: async () => ({ workflow: "CI", status: "completed", conclusion: "success", url: "u", createdAt: "t" }),
-  };
-}
 
 const servers: UiServer[] = [];
 after(async () => {
@@ -385,7 +332,7 @@ describe("monitored folders", () => {
   });
 });
 
-describe("theme", () => {
+describe("theme and assistant", () => {
   async function startWithPrefs(prefsPath: string | null) {
     const s = await startUiServer({
       projects,
@@ -394,6 +341,7 @@ describe("theme", () => {
       cachePath: null,
       monitoredPath: null,
       prefsPath,
+      mcp: { command: "/usr/bin/node", args: ["/opt/depstorm/cli.mjs", "mcp"] },
       collect: fakes([]),
     });
     servers.push(s);
@@ -428,5 +376,11 @@ describe("theme", () => {
     assert.equal((await setTheme(s, "<x>")).status, 400);
     const noToken = await request(s, "/api/prefs", { method: "POST", body: '{"theme":"dark"}' });
     assert.equal(noToken.status, 403);
+  });
+
+  it("tells the page how to start the MCP server", async () => {
+    const s = await startWithPrefs(null);
+    const state = JSON.parse((await request(s, "/api/state", { token: TOKEN })).body) as { mcp: unknown };
+    assert.deepEqual(state.mcp, { command: "/usr/bin/node", args: ["/opt/depstorm/cli.mjs", "mcp"] });
   });
 });

@@ -1,5 +1,6 @@
 import consola from "consola";
 import { createRequire } from "node:module";
+import path from "node:path";
 import {
   actionInit,
   actionScan,
@@ -280,6 +281,7 @@ export async function cliMode() {
         projects,
         config,
         port: (opts.port as number | undefined) ?? 4710,
+        mcp: mcpLaunch(opts),
         ...(opts.cache === false ? { cachePath: null } : {}),
       });
       consola.success(`depstorm ui is running at ${server.url}`);
@@ -293,12 +295,59 @@ export async function cliMode() {
       await new Promise(() => {});
     });
 
+  discoveryOptions(program.command("mcp"))
+    .description(
+      "Serve the dashboard's data to an assistant over MCP (stdio); read and audit only",
+    )
+    .option("--no-cache", "Do not keep audit results between runs")
+    .action(async (opts) => {
+      // stdout carries the MCP stream: anything for a person goes to stderr,
+      // which clients keep in their MCP log.
+      consola.options.stdout = process.stderr;
+      const config = await buildConfig(opts);
+      const projects = await getProjects(config, opts);
+      const [{ Workspace }, { createMcpServer }, { StdioServerTransport }] = await Promise.all([
+        import("./workspace.js"),
+        import("./mcp-server.js"),
+        import("@modelcontextprotocol/sdk/server/stdio.js"),
+      ]);
+      const ws = await Workspace.open({
+        projects,
+        config,
+        ...(opts.cache === false ? { cachePath: null } : {}),
+      });
+      const server = createMcpServer(ws, version);
+      const stop = () => void server.close().finally(() => process.exit(0));
+      server.onclose = stop;
+      process.stdin.once("close", stop);
+      process.once("SIGINT", stop).once("SIGTERM", stop);
+      await server.connect(new StdioServerTransport());
+      consola.info(`depstorm mcp is ready with ${projects.length} projects.`);
+    });
+
   program
     .command("init")
     .description("Create a config file")
     .action(actionInit);
 
   await program.parseAsync();
+}
+
+/**
+ * How an MCP client should start `depstorm mcp` to see what this dashboard
+ * sees: the same Node, the same CLI file, the same roots and config.
+ */
+export function mcpLaunch(
+  opts: { root?: string[]; project?: string[]; config?: string; depth?: number },
+  node = process.execPath,
+  cli = process.argv[1],
+): { command: string; args: string[] } {
+  const args = [path.resolve(cli), "mcp"];
+  for (const r of opts.root ?? []) args.push("--root", path.resolve(r));
+  for (const p of opts.project ?? []) args.push("--project", path.resolve(p));
+  if (opts.config) args.push("--config", path.resolve(opts.config));
+  if (opts.depth !== undefined) args.push("--depth", String(opts.depth));
+  return { command: node, args };
 }
 
 async function openBrowser(url: string): Promise<void> {

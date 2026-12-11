@@ -25,6 +25,9 @@
           <button type="button" data-theme-choice="light" aria-pressed="false" title="Light"><span data-icon="sun"></span><span class="sr-only">Light</span></button>
           <button type="button" data-theme-choice="dark" aria-pressed="false" title="Dark"><span data-icon="moon"></span><span class="sr-only">Dark</span></button>
         </div>
+        <button class="btn sm" id="assist-open" type="button" aria-expanded="false" aria-controls="assist">
+          <span data-icon="bot"></span><span>Assistant</span>
+        </button>
         <button class="btn sm" id="refresh-all" type="button">
           <span data-icon="refresh-cw"></span><span>Refresh git</span>
         </button>
@@ -34,6 +37,18 @@
       </header>
 
       <main class="scroll loading" id="main">
+        <section class="assist glass" id="assist" aria-labelledby="assist-title" hidden>
+          <div class="assist-head">
+            <h2 id="assist-title">Connect an assistant</h2>
+            <button class="icon-btn" type="button" id="assist-close" aria-label="Close"><span data-icon="x"></span></button>
+          </div>
+          <p class="secondary">
+            Claude Code, Claude Desktop or any other MCP client can list these projects, audit them and add folders.
+            It can't install, upgrade, commit, push or release anything. Audits it runs show here the next time the page loads.
+          </p>
+          <div id="assist-body"></div>
+        </section>
+
         <section class="hero glass" aria-labelledby="hero-title" id="hero">
           <div>
             <div class="kicker" id="hero-title">Open advisories</div>

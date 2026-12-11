@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { writeFileAtomic } from "./write-file.js";
 
 /**
  * Folders the user added to `depstorm ui` by hand, on top of the configured
@@ -52,6 +53,5 @@ export async function readMonitored(file: string | null): Promise<string[]> {
 
 export async function writeMonitored(file: string | null, folders: string[]): Promise<void> {
   if (!file) return;
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, JSON.stringify({ folders }, null, 2) + "\n", { mode: 0o600 });
+  await writeFileAtomic(file, JSON.stringify({ folders }, null, 2) + "\n");
 }

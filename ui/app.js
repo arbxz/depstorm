@@ -26,6 +26,9 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   moon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
   monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
 };
 
 const SEVERITIES = ["critical", "high", "moderate", "low", "info"];
@@ -51,6 +54,7 @@ const state = {
   refocus: new Map(), // id -> data-action
   bulk: null, // "audit" | "refresh"
   theme: "system",
+  mcp: null, // { command, args } for `depstorm mcp`
 };
 
 // ---------- DOM helpers ----------
@@ -135,6 +139,7 @@ async function load() {
   state.projects = data.projects;
   state.monitored = data.monitored || [];
   state.home = data.home || "";
+  state.mcp = data.mcp || null;
   showTheme(data.theme || "system");
   renderAll();
   document.getElementById("list").removeAttribute("aria-busy");
@@ -635,6 +640,69 @@ async function setTheme(theme) {
   }
 }
 
+// ---------- Assistant ----------
+
+// POSIX shell quoting, for the Claude Code command line.
+function shellQuote(arg) {
+  return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
+}
+
+function codeBlock(label, text, note) {
+  const pre = h("pre", { class: "code mono", tabindex: "0" }, text);
+  const btn = h("button", { class: "btn sm", type: "button" }, icon("copy"), h("span", {}, "Copy"));
+  btn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.replaceChildren(icon("check"), h("span", {}, "Copied"));
+      announce(`${label} copied`);
+      setTimeout(() => btn.replaceChildren(icon("copy"), h("span", {}, "Copy")), 2000);
+    } catch {
+      // No clipboard access: select the text so a keyboard copy works.
+      getSelection().selectAllChildren(pre);
+      pre.focus();
+      announce("Selected. Press Command C or Control C to copy.");
+    }
+  });
+  return h(
+    "div",
+    { class: "snippet" },
+    h("div", { class: "snippet-head" }, h("h3", {}, label), btn),
+    pre,
+    note ? h("p", { class: "help" }, note) : null,
+  );
+}
+
+function renderAssist() {
+  const body = document.getElementById("assist-body");
+  const m = state.mcp;
+  if (!m) {
+    body.replaceChildren(
+      h("p", { class: "help" }, "Start ", h("span", { class: "mono" }, "depstorm mcp"), " from your MCP client, with the same --root options you give depstorm ui."),
+    );
+    return;
+  }
+  const line = [m.command, ...m.args].map(shellQuote).join(" ");
+  const desktop = JSON.stringify({ mcpServers: { depstorm: { command: m.command, args: m.args } } }, null, 2);
+  body.replaceChildren(
+    codeBlock("Claude Code", `claude mcp add depstorm -- ${line}`, "Run it in a terminal. Add --scope user to have it in every project."),
+    codeBlock("Claude Desktop", desktop, "Merge it into claude_desktop_config.json (Settings, Developer, Edit Config), then restart Claude Desktop."),
+  );
+}
+
+function setAssistOpen(open) {
+  const panel = document.getElementById("assist");
+  panel.hidden = !open;
+  document.getElementById("assist-open").setAttribute("aria-expanded", String(open));
+  if (open) {
+    renderAssist();
+    // The panel sits at the top of the scrolling area; only that area moves.
+    document.getElementById("main").scrollTo({ top: 0 });
+    document.getElementById("assist-close").focus();
+  } else {
+    document.getElementById("assist-open").focus();
+  }
+}
+
 function setView(view) {
   state.view = view;
   for (const b of document.querySelectorAll("#view button")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
@@ -659,6 +727,11 @@ document.getElementById("add-form").addEventListener("keydown", (e) => {
 document.getElementById("refresh-all").addEventListener("click", () => bulk("refresh"));
 for (const b of document.querySelectorAll("#theme button")) b.addEventListener("click", () => setTheme(b.dataset.themeChoice));
 showTheme(document.documentElement.dataset.theme || "system");
+document.getElementById("assist-open").addEventListener("click", () => setAssistOpen(document.getElementById("assist").hidden));
+document.getElementById("assist-close").addEventListener("click", () => setAssistOpen(false));
+document.getElementById("assist").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") setAssistOpen(false);
+});
 
 // Skeleton rows keep the layout still while the first status loads.
 document.getElementById("list").replaceChildren(
