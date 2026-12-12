@@ -30,6 +30,14 @@
   }
 }
 html, body { height: 100%; margin: 0; }
+/* An empty title bar: the drag region, and on Windows the caption buttons
+   (see src-tauri/src/chrome.js). */
+.window-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 40px;
+  --window-caption-height: 40px;
+}
 body {
   display: grid;
   place-items: center;

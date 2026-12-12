@@ -1,7 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The bundled loading page only. The dashboard itself is served from 127.0.0.1 and gets no Tauri access.",
+  "description": "The bundled loading page. Besides the defaults it may move, minimize, maximize and close the window, for the title bar chrome.js draws.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
 }

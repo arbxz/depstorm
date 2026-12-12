@@ -295,6 +295,12 @@ fn stays_in_app(url: &Url) -> bool {
     }
 }
 
+/// The script behind the window's native title bar (see chrome.js), with this
+/// build's OS filled in.
+fn chrome_script() -> String {
+    include_str!("chrome.js").replace("__DEPSTORM_OS__", std::env::consts::OS)
+}
+
 fn stop(app: &AppHandle) {
     if let Some((mut child, lifeline)) = app.state::<Server>().0.lock().unwrap().take() {
         drop(lifeline);
@@ -307,7 +313,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(Server(Mutex::new(None)))
         .setup(|app| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("depstorm")
                 .inner_size(1240.0, 820.0)
                 .min_inner_size(420.0, 560.0)
@@ -323,7 +329,18 @@ pub fn run() {
                     open_external(&url);
                     NewWindowResponse::Deny
                 })
-                .build()?;
+                .initialization_script(chrome_script());
+            // macOS keeps its frame and draws the traffic lights over the page's
+            // title bar, centred in its 52px; elsewhere the frame is off and
+            // chrome.js draws the caption buttons.
+            #[cfg(target_os = "macos")]
+            let window = window
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(16.0, 28.0));
+            #[cfg(not(target_os = "macos"))]
+            let window = window.decorations(false);
+            window.build()?;
 
             let handle = app.handle().clone();
             thread::spawn(move || match start(&handle) {
@@ -365,6 +382,32 @@ mod tests {
     // Code review, 2026-12-10: with "port" set and another server already on
     // it, the window opened that server, since any accepted connection counted
     // as depstorm being ready.
+    #[test]
+    fn the_chrome_script_knows_which_os_it_runs_on() {
+        let script = chrome_script();
+        assert!(!script.contains("__DEPSTORM_OS__"));
+        assert!(script.contains(&format!("\"{}\" === \"macos\"", std::env::consts::OS)));
+    }
+
+    // The dashboard runs on 127.0.0.1 at a port picked at launch. Its
+    // capability has to match any such port, and nothing else.
+    #[test]
+    fn the_dashboard_capability_covers_the_dashboard_only() {
+        let file: serde_json::Value = serde_json::from_str(include_str!("../capabilities/dashboard.json")).unwrap();
+        let patterns: Vec<tauri::utils::url::UrlPattern> = file["remote"]["urls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u.as_str().unwrap().parse().unwrap())
+            .collect();
+        let allowed = |s: &str| patterns.iter().any(|p| p.test(&Url::parse(s).unwrap()));
+        assert!(allowed("http://127.0.0.1:4710/"));
+        assert!(allowed("http://127.0.0.1:64794/"));
+        assert!(!allowed("http://localhost:4710/"));
+        assert!(!allowed("https://github.com/arbxz/depstorm"));
+        assert!(!allowed("http://127.0.0.1.evil.example/"));
+    }
+
     #[test]
     fn a_port_someone_holds_is_not_free() {
         let held = TcpListener::bind("127.0.0.1:0").unwrap();
